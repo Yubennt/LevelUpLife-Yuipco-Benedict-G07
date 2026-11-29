@@ -265,3 +265,70 @@ class HabitDetailEditDeleteTests(TestCase):
         self.assertContains(r, "already have 20 active habits")
         self.habit.refresh_from_db()
         self.assertFalse(self.habit.is_active)
+
+
+class CompletionStreakModelTests(TestCase):
+    def setUp(self):
+        from datetime import date
+
+        self.user = make_user()
+        self.habit = make_habit(self.user)
+        self.day = date(2026, 11, 25)
+
+    def test_br14_one_completion_per_habit_per_period_in_database(self):
+        from .models import HabitCompletion
+
+        HabitCompletion.objects.create(habit=self.habit, user=self.user, period_start=self.day, xp_earned=10)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            HabitCompletion.objects.create(habit=self.habit, user=self.user, period_start=self.day, xp_earned=10)
+
+    def test_xp_earned_must_be_10_20_or_30(self):
+        from .models import HabitCompletion
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            HabitCompletion.objects.create(habit=self.habit, user=self.user, period_start=self.day, xp_earned=15)
+
+    def test_br11_habit_with_history_cannot_be_hard_deleted(self):
+        from django.db.models import ProtectedError
+
+        from .models import HabitCompletion
+
+        HabitCompletion.objects.create(habit=self.habit, user=self.user, period_start=self.day, xp_earned=10)
+        with self.assertRaises(ProtectedError):
+            Habit.all_objects.get(pk=self.habit.pk).delete()
+
+    def test_br23_streak_checks_in_database(self):
+        from gamification.models import HabitStreak
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            HabitStreak.objects.create(habit=self.habit, current_streak=3, longest_streak=2)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            HabitStreak.objects.create(habit=self.habit, current_streak=-1, longest_streak=0)
+
+
+class SeedDemoTests(TestCase):
+    def test_seed_creates_consistent_data_and_is_repeatable(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from gamification.models import HabitStreak
+        from .models import HabitCompletion
+
+        call_command("seed_demo", stdout=StringIO())
+        call_command("seed_demo", stdout=StringIO())  # second run changes nothing
+        self.assertEqual(User.objects.count(), 3)
+        admin = User.objects.get(email="admin@levelup.test")
+        self.assertTrue(admin.is_staff and admin.is_superuser)
+        demo = User.objects.get(email="demo@levelup.test")
+        self.assertFalse(demo.is_staff)
+        self.assertEqual(Habit.objects.filter(user=demo).count(), 5)
+        self.assertEqual(Habit.objects.get(user=demo, title="Morning run").streak.current_streak, 4)
+        for u in (demo, User.objects.get(email="friend@levelup.test")):  # XP always equals the sum of completions
+            earned = sum(HabitCompletion.objects.filter(user=u).values_list("xp_earned", flat=True))
+            self.assertEqual(u.total_xp, earned)
+        self.assertTrue(HabitStreak.objects.filter(habit__title="Read 20 pages", current_streak=2).exists())
+        for email, pw, target in [("demo@levelup.test", "Demo-pass-123", "user_dashboard"), ("admin@levelup.test", "Admin-pass-123", "admin_dashboard")]:
+            self.client.logout()
+            r = self.client.post(reverse("login"), {"username": email, "password": pw}, follow=True)
+            self.assertRedirects(r, reverse(target))

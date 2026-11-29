@@ -190,7 +190,7 @@ class RoleDashboardTests(TestCase):
         self.user.save()
         self.client.force_login(self.user)
         r = self.client.get(reverse("user_dashboard"))
-        self.assertContains(r, "Today's habits")
+        self.assertContains(r, "Today&rsquo;s habits")
         self.assertContains(r, "Apprentice")
         self.assertNotContains(r, "Data integrity")
         self.assertNotContains(r, "Django admin")
