@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ habit.title }} · LevelUp Life{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted crumb"><a href="{% url 'habit_list' %}">&larr; My habits</a></p>
+    <h1>{{ habit.title }}</h1>
+    <div class="chips">
+      <span class="chip">{{ habit.get_frequency_display }}</span>
+      <span class="chip chip-{{ habit.difficulty|lower }}">{{ habit.get_difficulty_display }} · {{ habit.xp_reward }} XP</span>
+      {% if not habit.is_active %}<span class="chip chip-off">Inactive</span>{% endif %}
+      {% for tag in habit.tags.all %}<span class="chip chip-tag">#{{ tag.name }}</span>{% endfor %}
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-ghost" href="{% url 'habit_edit' habit.pk %}">Edit</a>
+    <form method="post" action="{% url 'habit_toggle' habit.pk %}">{% csrf_token %}
+      <button class="btn btn-ghost" type="submit">{% if habit.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+    </form>
+    <a class="btn btn-danger" href="{% url 'habit_delete' habit.pk %}">Delete</a>
+  </div>
+</div>
+
+<!-- progress -->
+
+<section class="card">
+  <h2>Details</h2>
+  <dl class="details">
+    <div class="span2"><dt>Description</dt><dd>{{ habit.description|default:"No description." }}</dd></div>
+    <div><dt>Reminder time</dt><dd>{{ habit.reminder_time|time:"g:i A"|default:"None" }}</dd></div>
+    <div><dt>Tracking since</dt><dd>{{ habit.start_date|date:"F j, Y" }}</dd></div>
+  </dl>
+</section>
+{% endblock %}
