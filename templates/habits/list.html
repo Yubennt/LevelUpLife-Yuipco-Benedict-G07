@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}My habits · LevelUp Life{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="kicker">Quest board</p><h1>My habits</h1></div>
+  <a class="btn" href="{% url 'habit_create' %}">New habit</a>
+</div>
+
+<form method="get" class="card filters">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search by title" aria-label="Search by title">
+  <select name="frequency" aria-label="Frequency">
+    <option value="">Any frequency</option>
+    {% for value, label in frequencies %}<option value="{{ value }}" {% if filters.frequency == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="status" aria-label="Status">
+    <option value="">Active and inactive</option>
+    <option value="active" {% if filters.status == "active" %}selected{% endif %}>Active only</option>
+    <option value="inactive" {% if filters.status == "inactive" %}selected{% endif %}>Inactive only</option>
+  </select>
+  <select name="tag" aria-label="Tag">
+    <option value="">Any tag</option>
+    {% for t in user_tags %}<option value="{{ t.id }}" {% if filters.tag == t.id|stringformat:"s" %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-ghost" type="submit">Filter</button>
+  {% if is_filtered %}<a href="{% url 'habit_list' %}">Clear</a>{% endif %}
+</form>
+
+<section class="habit-list">
+  {% for habit in habits %}
+    <a class="card habit-row diff-{{ habit.difficulty|lower }} {% if not habit.is_active %}is-inactive{% endif %}" href="{% url 'habit_detail' habit.pk %}">
+      <div class="habit-main">
+        <strong>{{ habit.title }}</strong>
+        <div class="chips">
+          <span class="chip">{{ habit.get_frequency_display }}</span>
+          <span class="chip chip-{{ habit.difficulty|lower }}">{{ habit.get_difficulty_display }} · {{ habit.xp_reward }} XP</span>
+          {% if not habit.is_active %}<span class="chip chip-off">Inactive</span>{% endif %}
+          {% for tag in habit.tags.all %}<span class="chip chip-tag">#{{ tag.name }}</span>{% endfor %}
+        </div>
+      </div>
+    </a>
+  {% empty %}
+    <div class="card"><p class="muted">{% if is_filtered %}No habits match those filters.{% else %}You have no habits yet. <a href="{% url 'habit_create' %}">Create your first one</a>.{% endif %}</p></div>
+  {% endfor %}
+</section>
+{% endblock %}
