@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "axes",  # failed-login lockout (BR-03)
     "accounts",
+    "habits",
     "gamification",
     "dashboard",
 ]
