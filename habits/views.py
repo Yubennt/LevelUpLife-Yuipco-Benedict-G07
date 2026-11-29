@@ -1,11 +1,16 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
+
+from gamification.models import HabitStreak
+from gamification.periods import local_date
+from gamification.services import GamificationError, complete_habit, effective_streak, undo_completion
 
 from accounts.decorators import member_required
 
 from .forms import HabitForm
-from .models import Frequency, Habit, Tag
+from .models import Frequency, Habit, HabitCompletion, Tag
 from .services import HabitError, activate_habit, deactivate_habit, soft_delete_habit
 
 
@@ -54,10 +59,29 @@ def habit_create(request):
     return render(request, "habits/form.html", {"form": form, "heading": "New habit", "submit_label": "Create habit"})
 
 
+def redirect_back(request, fallback):
+    """Return to the page the button was on (only to this site) after a POST."""
+    target = request.POST.get("next", "")
+    if target and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(target)
+    return redirect(fallback)
+
+
 @member_required
 def habit_detail(request, pk):
     habit = get_own_habit(request, pk)
-    return render(request, "habits/detail.html", {"habit": habit})
+    streak = HabitStreak.objects.filter(habit=habit).first()
+    history = HabitCompletion.objects.filter(habit=habit, user=request.user)[:30]
+    today_done = next((c for c in history if local_date(request.user, c.completed_at) == local_date(request.user)), None)
+    context = {
+        "habit": habit,
+        "history": history,
+        "undo_id": today_done.id if today_done else None,
+        "completion_count": HabitCompletion.objects.filter(habit=habit).count(),
+        "current_streak": effective_streak(habit, streak, request.user),
+        "longest_streak": streak.longest_streak if streak else 0,
+    }
+    return render(request, "habits/detail.html", context)
 
 
 @member_required
@@ -97,3 +121,32 @@ def habit_toggle(request, pk):
     except HabitError as exc:
         messages.error(request, str(exc))
     return redirect("habit_detail", pk=habit.pk)
+
+
+@member_required
+@require_POST
+def habit_complete(request, pk):
+    """F-04: log the completion for the current day/week and show what it earned."""
+    habit = get_own_habit(request, pk)
+    try:
+        result = complete_habit(request.user, habit.pk, note=request.POST.get("note", ""))
+    except GamificationError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"+{result.xp_earned} XP for “{habit.title}”. Streak: {result.streak.current_streak}.")
+        for level in result.levels_gained:
+            messages.success(request, f"Level up! You reached level {level.level_number}: {level.title}.")
+    return redirect_back(request, "dashboard")
+
+
+@member_required
+@require_POST
+def completion_undo(request, pk):
+    """Undo a completion logged earlier today. The XP it gave is taken back."""
+    try:
+        habit = undo_completion(request.user, pk)
+    except GamificationError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Completion for “{habit.title}” undone and its XP removed.")
+    return redirect_back(request, "dashboard")
