@@ -1,51 +1,78 @@
 from django import forms
-from .models import Habit, Tag
+
+from .models import MAX_TAGS_PER_HABIT, XP_BY_DIFFICULTY, Difficulty, Habit, Tag
+from .services import HabitError, check_can_add_active_habit
+
 
 class HabitForm(forms.ModelForm):
-    tag_names = forms.CharField(
+    tags = forms.CharField(
         required=False,
-        help_text="Enter up to 5 comma-separated tags (e.g. Health, Study)",
-        widget=forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'Health, Morning'})
+        label="Tags",
+        help_text=f"Up to {MAX_TAGS_PER_HABIT} tags, separated by commas (for example: health, study).",
     )
 
     class Meta:
         model = Habit
-        fields = ['title', 'description', 'frequency', 'difficulty', 'reminder_time', 'is_active']
+        fields = ("title", "description", "frequency", "difficulty", "reminder_time")
+        labels = {"reminder_time": "Reminder time (optional)"}
         widgets = {
-            'title': forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'e.g., Read 15 mins'}),
-            'description': forms.Textarea(attrs={'class': 'form-input', 'rows': 3}),
-            'frequency': forms.Select(attrs={'class': 'form-select'}),
-            'difficulty': forms.Select(attrs={'class': 'form-select'}),
-            'reminder_time': forms.TimeInput(attrs={'type': 'time', 'class': 'form-input'}),
-            'is_active': forms.CheckboxInput(attrs={'class': 'form-checkbox'}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "frequency": forms.RadioSelect(attrs={"class": "choice-cards"}),
+            "difficulty": forms.RadioSelect(attrs={"class": "choice-cards"}),
+            "reminder_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         }
 
-    def __init__(self, *args, **kwargs):
-        self.user = kwargs.pop('user', None)
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
         super().__init__(*args, **kwargs)
-        if self.instance and self.instance.pk:
-            self.fields['tag_names'].initial = ", ".join([t.name for t in self.instance.tags.all()])
+        self.fields["title"].help_text = "1 to 100 characters."
+        self.fields["difficulty"].choices = [(v, f"{label} · {XP_BY_DIFFICULTY[v]} XP") for v, label in Difficulty.choices]
+        self.fields["difficulty"].help_text = "Harder habits earn more XP every time you complete them."
+        if self.instance.pk:
+            self.initial["tags"] = ", ".join(t.name for t in self.instance.tags.all())
 
     def clean_title(self):
-        title = self.cleaned_data.get('title', '').strip()
-        qs = Habit.objects.filter(user=self.user, title__iexact=title)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise forms.ValidationError("You already have an active habit with this title.")
+        title = self.cleaned_data["title"].strip()
+        if not title:
+            raise forms.ValidationError("Title is required.")
+        clash = Habit.objects.filter(user=self.user, title__iexact=title).exclude(pk=self.instance.pk)
+        if clash.exists():  # BR-09
+            raise forms.ValidationError("You already have a habit with this title.")
         return title
 
+    def clean_tags(self):
+        names, seen = [], set()
+        for raw in self.cleaned_data.get("tags", "").split(","):
+            name = raw.strip()
+            if not name or name.lower() in seen:
+                continue
+            if len(name) > 30:
+                raise forms.ValidationError("Each tag must be 1 to 30 characters long.")
+            seen.add(name.lower())
+            names.append(name)
+        if len(names) > MAX_TAGS_PER_HABIT:  # BR-10
+            raise forms.ValidationError(f"A habit can have at most {MAX_TAGS_PER_HABIT} tags.")
+        return names
+
     def clean(self):
-        cleaned_data = super().clean()
-        if self.user:
-            active_count = Habit.objects.filter(user=self.user, is_active=True)
-            if self.instance and self.instance.pk:
-                active_count = active_count.exclude(pk=self.instance.pk)
-            if cleaned_data.get('is_active') and active_count.count() >= 20:
-                raise forms.ValidationError("You cannot have more than 20 active habits at a time.")
-        
-        raw_tags = cleaned_data.get('tag_names', '')
-        tag_list = [t.strip() for t in raw_tags.split(',') if t.strip()]
-        if len(tag_list) > 5:
-            raise forms.ValidationError("A habit can have at most 5 tags.")
-        return cleaned_data
+        cleaned = super().clean()
+        if not self.instance.pk:
+            try:
+                check_can_add_active_habit(self.user)  # BR-08
+            except HabitError as exc:
+                raise forms.ValidationError(str(exc))
+        elif cleaned.get("reminder_time") and not self.instance.is_active:  # BR-13
+            self.add_error("reminder_time", "Activate this habit before setting a reminder time.")
+        return cleaned
+
+    def save(self, commit=True):
+        habit = super().save(commit=False)
+        habit.user = self.user
+        if commit:
+            habit.save()
+            tags = []
+            for name in self.cleaned_data["tags"]:
+                tag = Tag.objects.filter(user=self.user, name__iexact=name).first() or Tag.objects.create(user=self.user, name=name)
+                tags.append(tag)
+            habit.tags.set(tags)
+        return habit
