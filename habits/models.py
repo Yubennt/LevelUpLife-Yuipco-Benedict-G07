@@ -111,3 +111,28 @@ class HabitTag(models.Model):
 
     def __str__(self):
         return f"{self.habit_id}:{self.tag_id}"
+
+
+class HabitCompletion(models.Model):
+    """One completion of a habit for one period (SDD `habit_completions`)."""
+
+    # PROTECT: a habit with history can never be hard-deleted (BR-11)
+    habit = models.ForeignKey(Habit, on_delete=models.PROTECT, related_name="completions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="completions")
+    period_start = models.DateField()  # the day (DAILY) or the Monday of the week (WEEKLY), in the user's time zone
+    completed_at = models.DateTimeField(default=timezone.now)
+    xp_earned = models.SmallIntegerField()  # snapshot of the XP awarded (BR-16)
+    note = models.CharField(max_length=255, blank=True, null=True)
+
+    class Meta:
+        db_table = "habit_completions"
+        ordering = ["-period_start"]
+        indexes = [models.Index(fields=["user", "period_start"], name="completions_user_period_idx")]
+        constraints = [
+            # BR-14: at most one completion per habit per period
+            models.UniqueConstraint(fields=["habit", "period_start"], name="completions_habit_period_unique"),
+            models.CheckConstraint(condition=Q(xp_earned__in=[10, 20, 30]), name="completions_xp_valid"),
+        ]
+
+    def __str__(self):
+        return f"{self.habit_id} @ {self.period_start}"

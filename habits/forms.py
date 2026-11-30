@@ -30,6 +30,10 @@ class HabitForm(forms.ModelForm):
         self.fields["difficulty"].help_text = "Harder habits earn more XP every time you complete them."
         if self.instance.pk:
             self.initial["tags"] = ", ".join(t.name for t in self.instance.tags.all())
+            if self.instance.completions.exists():
+                # Changing daily/weekly after history exists would corrupt the habit's periods and streak.
+                self.fields["frequency"].disabled = True
+                self.fields["frequency"].help_text = "Locked because this habit already has completion history."
 
     def clean_title(self):
         title = self.cleaned_data["title"].strip()

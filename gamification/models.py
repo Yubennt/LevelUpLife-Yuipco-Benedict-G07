@@ -23,3 +23,23 @@ class Level(models.Model):
     def for_xp(cls, total_xp):
         """BR-19: the highest level whose required XP is <= total XP."""
         return cls.objects.filter(xp_required__lte=total_xp).order_by("-level_number").first()
+
+
+class HabitStreak(models.Model):
+    """One streak record per habit (SDD `habit_streaks`, 1:1 with habits). BR-21 to BR-23."""
+
+    habit = models.OneToOneField("habits.Habit", primary_key=True, on_delete=models.CASCADE, related_name="streak")
+    current_streak = models.IntegerField(default=0)
+    longest_streak = models.IntegerField(default=0)
+    last_completed_period = models.DateField(blank=True, null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "habit_streaks"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(current_streak__gte=0), name="streaks_current_gte_0"),
+            models.CheckConstraint(condition=models.Q(longest_streak__gte=models.F("current_streak")), name="streaks_longest_gte_current"),
+        ]
+
+    def __str__(self):
+        return f"habit {self.habit_id}: {self.current_streak} (best {self.longest_streak})"

@@ -15,17 +15,23 @@ def check_can_add_active_habit(user):
         raise HabitError(f"You already have {MAX_ACTIVE_HABITS} active habits. Deactivate or delete one first.")
 
 
-def deactivate_habit(habit):
-    """BR-12 / BR-13: an inactive habit has no reminder and takes no completions."""
+def deactivate_habit(habit, now=None):
+    """BR-12 / BR-13: an inactive habit has no reminder and takes no completions; its streak is frozen."""
+    from gamification.services import freeze_streak
+
+    freeze_streak(habit, now)
     habit.is_active = False
     habit.reminder_time = None
     habit.save(update_fields=["is_active", "reminder_time", "updated_at"])
 
 
-def activate_habit(habit):
+def activate_habit(habit, now=None):
     check_can_add_active_habit(habit.user)  # BR-08
     habit.is_active = True
     habit.save(update_fields=["is_active", "updated_at"])
+    from gamification.services import resume_streak
+
+    resume_streak(habit, now)
 
 
 def soft_delete_habit(habit, now=None):
