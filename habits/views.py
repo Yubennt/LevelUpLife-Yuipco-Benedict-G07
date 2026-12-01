@@ -1,112 +1,152 @@
-from django.shortcuts import render
-
-# Create your views here.
-from django.shortcuts import get_object_or_404, redirect
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
-from django.utils import timezone
 
-from .models import Habit, HabitLog
-from gamification.models import Level
+from gamification.models import HabitStreak
+from gamification.periods import local_date
+from gamification.services import GamificationError, complete_habit, effective_streak, undo_completion
+
+from accounts.decorators import member_required
+
 from .forms import HabitForm
+from .models import Frequency, Habit, HabitCompletion, Tag
+from .services import HabitError, activate_habit, deactivate_habit, soft_delete_habit
 
-@login_required
+
+def get_own_habit(request, pk):
+    """BR-06: users can only reach their own habits; anything else is a 404."""
+    return get_object_or_404(Habit.objects.prefetch_related("tags"), pk=pk, user=request.user)
+
+
+@member_required
 def habit_list(request):
-    habits = Habit.objects.filter(user=request.user).order_by('-created_at')
-    return render(request, 'habits/habit_list.html', {'habits': habits})
+    """Read: the signed-in user's own habits, with search and filters (F-07)."""
+    habits = Habit.objects.filter(user=request.user).prefetch_related("tags")
+    q = request.GET.get("q", "").strip()
+    frequency = request.GET.get("frequency", "")
+    status = request.GET.get("status", "")
+    tag = request.GET.get("tag", "")
+    if q:
+        habits = habits.filter(title__icontains=q)
+    if frequency in Frequency.values:
+        habits = habits.filter(frequency=frequency)
+    if status == "active":
+        habits = habits.filter(is_active=True)
+    elif status == "inactive":
+        habits = habits.filter(is_active=False)
+    if tag.isdigit():
+        habits = habits.filter(tags__id=int(tag), tags__user=request.user)
+    context = {
+        "habits": habits.order_by("-is_active", "title"),
+        "user_tags": Tag.objects.filter(user=request.user),
+        "frequencies": Frequency.choices,
+        "filters": {"q": q, "frequency": frequency, "status": status, "tag": tag},
+        "is_filtered": any([q, frequency, status, tag]),
+    }
+    return render(request, "habits/list.html", context)
 
-@login_required
+
+@member_required
 def habit_create(request):
-    if request.method == 'POST':
-        form = HabitForm(request.POST, user=request.user)
-        if form.is_valid():
-            habit = form.save(commit=False)
-            habit.user = request.user
-            habit.save()
-            form.save_m2m()
-
-            # Create default streak record attached to user and habit
-            HabitStreak.objects.get_or_create(
-                habit=habit,
-                user=request.user,
-                defaults={'current_streak': 0, 'longest_streak': 0}
-            )
-
-            messages.success(request, f"Habit '{habit.title}' created successfully!")
-            return redirect('habits:habit_list')
-    else:
-        form = HabitForm(user=request.user)
-
-    return render(request, 'habits/habit_form.html', {'form': form, 'title': 'Create Habit'})
-@login_required
-def habit_update(request, pk):
-    habit = get_object_or_404(Habit, pk=pk, user=request.user, deleted_at__isnull=True)
-    if request.method == 'POST':
-        form = HabitForm(request.POST, instance=habit, user=request.user)
+    form = HabitForm(request.POST if request.method == "POST" else None, user=request.user)
+    if request.method == "POST":
         if form.is_valid():
             habit = form.save()
-            habit.tags.clear()
-            raw_tags = form.cleaned_data.get('tag_names', '')
-            tag_names = [t.strip() for t in raw_tags.split(',') if t.strip()]
-            for name in tag_names:
-                tag, _ = Tag.objects.get_or_create(user=request.user, name=name)
-                habit.tags.add(tag)
-            messages.success(request, f"Habit '{habit.title}' updated successfully!")
-            return redirect('habits:habit_list')
-    else:
-        form = HabitForm(instance=habit, user=request.user)
-    return render(request, 'habits/habit_form.html', {'form': form, 'title': 'Edit Habit'})
+            messages.success(request, f"Habit “{habit.title}” created. Each completion earns {habit.xp_reward} XP.")
+            return redirect("habit_list")
+        messages.error(request, "Please fix the errors below.")
+    return render(request, "habits/form.html", {"form": form, "heading": "New habit", "submit_label": "Create habit"})
 
-@login_required
+
+def redirect_back(request, fallback):
+    """Return to the page the button was on (only to this site) after a POST."""
+    target = request.POST.get("next", "")
+    if target and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(target)
+    return redirect(fallback)
+
+
+@member_required
+def habit_detail(request, pk):
+    habit = get_own_habit(request, pk)
+    streak = HabitStreak.objects.filter(habit=habit).first()
+    history = HabitCompletion.objects.filter(habit=habit, user=request.user)[:30]
+    today_done = next((c for c in history if local_date(request.user, c.completed_at) == local_date(request.user)), None)
+    context = {
+        "habit": habit,
+        "history": history,
+        "undo_id": today_done.id if today_done else None,
+        "completion_count": HabitCompletion.objects.filter(habit=habit).count(),
+        "current_streak": effective_streak(habit, streak, request.user),
+        "longest_streak": streak.longest_streak if streak else 0,
+    }
+    return render(request, "habits/detail.html", context)
+
+
+@member_required
+def habit_edit(request, pk):
+    habit = get_own_habit(request, pk)
+    form = HabitForm(request.POST if request.method == "POST" else None, instance=habit, user=request.user)
+    if request.method == "POST":
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Habit “{habit.title}” updated.")
+            return redirect("habit_detail", pk=habit.pk)
+        messages.error(request, "Please fix the errors below.")
+    return render(request, "habits/form.html", {"form": form, "heading": f"Edit “{habit.title}”", "submit_label": "Save changes"})
+
+
+@member_required
 def habit_delete(request, pk):
-    habit = get_object_or_404(Habit, pk=pk, user=request.user, deleted_at__isnull=True)
-    if request.method == 'POST':
-        habit.soft_delete()
-        messages.success(request, f"Habit '{habit.title}' deleted.")
-        return redirect('habits:habit_list')
-    return render(request, 'habits/habit_confirm_delete.html', {'habit': habit})
+    habit = get_own_habit(request, pk)
+    if request.method == "POST":
+        soft_delete_habit(habit)
+        messages.success(request, f"Habit “{habit.title}” deleted. Your completion history and XP are kept.")
+        return redirect("habit_list")
+    return render(request, "habits/confirm_delete.html", {"habit": habit})
 
-@login_required
+
+@member_required
 @require_POST
-def toggle_habit_complete(request, pk):
-    habit = get_object_or_404(Habit, pk=pk, user=request.user, is_active=True, deleted_at__isnull=True)
-    today = timezone.now().date()
-    
-    existing_log = HabitLog.objects.filter(habit=habit, completed_date=today).first()
-    
-    if existing_log:
-        xp_to_remove = existing_log.xp_earned
-        existing_log.delete()
-        
-        request.user.total_xp = max(0, request.user.total_xp - xp_to_remove)
-        
-        # Recalculate level on XP loss
-        current_lvl = Level.objects.filter(xp_required__lte=request.user.total_xp).order_by('-level_number').first()
-        if current_lvl and request.user.current_level != current_lvl:
-            request.user.current_level = current_lvl
-            
-        request.user.save()
-        messages.info(request, f"Unchecked '{habit.title}'. ({xp_to_remove} XP removed)")
+def habit_toggle(request, pk):
+    habit = get_own_habit(request, pk)
+    try:
+        if habit.is_active:
+            deactivate_habit(habit)
+            messages.success(request, f"“{habit.title}” is now inactive. It won\u2019t appear in your daily list.")
+        else:
+            activate_habit(habit)
+            messages.success(request, f"“{habit.title}” is active again.")
+    except HabitError as exc:
+        messages.error(request, str(exc))
+    return redirect("habit_detail", pk=habit.pk)
+
+
+@member_required
+@require_POST
+def habit_complete(request, pk):
+    """F-04: log the completion for the current day/week and show what it earned."""
+    habit = get_own_habit(request, pk)
+    try:
+        result = complete_habit(request.user, habit.pk, note=request.POST.get("note", ""))
+    except GamificationError as exc:
+        messages.error(request, str(exc))
     else:
-        xp_earned = habit.xp_reward
-        HabitLog.objects.create(
-            habit=habit,
-            user=request.user,
-            completed_date=today,
-            xp_earned=xp_earned
-        )
-        
-        old_level = request.user.current_level
-        request.user.total_xp += xp_earned
-        
-        # Check for level up
-        new_level = Level.objects.filter(xp_required__lte=request.user.total_xp).order_by('-level_number').first()
-        if new_level and new_level != old_level:
-            request.user.current_level = new_level
-            messages.success(request, f"🎉 LEVEL UP! You reached Level {new_level.level_number}: {new_level.title}!")
-            
-        request.user.save()
-        messages.success(request, f"Completed '{habit.title}'! +{xp_earned} XP earned!")
-        
-    return redirect(request.META.get('HTTP_REFERER', 'dashboard'))
+        messages.success(request, f"+{result.xp_earned} XP for “{habit.title}”. Streak: {result.streak.current_streak}.")
+        for level in result.levels_gained:
+            messages.success(request, f"Level up! You reached level {level.level_number}: {level.title}.")
+    return redirect_back(request, "dashboard")
+
+
+@member_required
+@require_POST
+def completion_undo(request, pk):
+    """Undo a completion logged earlier today. The XP it gave is taken back."""
+    try:
+        habit = undo_completion(request.user, pk)
+    except GamificationError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Completion for “{habit.title}” undone and its XP removed.")
+    return redirect_back(request, "dashboard")

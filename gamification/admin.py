@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import Level
+from habits.admin import ReadOnlyAdmin
+
+from .models import HabitStreak, Level
 
 
 @admin.register(Level)
@@ -17,3 +19,8 @@ class LevelAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(HabitStreak)
+class HabitStreakAdmin(ReadOnlyAdmin):
+    list_display = ("habit", "current_streak", "longest_streak", "last_completed_period")

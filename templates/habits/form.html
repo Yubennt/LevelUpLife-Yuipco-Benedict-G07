@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} · LevelUp Life{% endblock %}
+{% block content %}
+<section class="card auth wide">
+  <p class="kicker">Habit quest</p>
+  <h1>{{ heading }}</h1>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="msg error">{{ error }}</p>{% endfor %}
+    {% for field in form %}{% include "partials/_field.html" %}{% endfor %}
+    <div class="actions">
+      <button class="btn" type="submit">{{ submit_label }}</button>
+      <a class="btn btn-ghost" href="{% url 'habit_list' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

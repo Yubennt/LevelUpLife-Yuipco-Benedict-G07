@@ -1,0 +1,28 @@
+{# One row of the daily to-do list. Expects `item` and `next_url`. #}
+<div class="card habit-row diff-{{ item.habit.difficulty|lower }} {% if item.done %}is-done{% endif %}">
+  <div class="habit-main">
+    <a href="{% url 'habit_detail' item.habit.pk %}"><strong>{{ item.habit.title }}</strong></a>
+    <div class="chips">
+      <span class="chip">{{ item.habit.get_frequency_display }}</span>
+      <span class="chip chip-{{ item.habit.difficulty|lower }}">{{ item.habit.get_difficulty_display }} · {{ item.habit.xp_reward }} XP</span>
+      {% if item.streak %}<span class="chip chip-streak">Streak {{ item.streak }}</span>{% endif %}
+      {% for tag in item.habit.tags.all %}<span class="chip chip-tag">#{{ tag.name }}</span>{% endfor %}
+    </div>
+  </div>
+  {% if item.done %}
+    <div class="row-action">
+      <span class="done-label">Done this {{ item.habit.period_label }}</span>
+      {% if item.can_undo %}
+      <form method="post" action="{% url 'completion_undo' item.completion.pk %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button class="btn btn-ghost btn-sm" type="submit">Undo</button>
+      </form>
+      {% endif %}
+    </div>
+  {% else %}
+    <form method="post" action="{% url 'habit_complete' item.habit.pk %}" class="row-action">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button class="btn btn-xp btn-sm" type="submit">Complete +{{ item.habit.xp_reward }} XP</button>
+    </form>
+  {% endif %}
+</div>

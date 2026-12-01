@@ -1,28 +1,44 @@
-from datetime import timedelta
-from django.utils import timezone
-from .models import HabitLog
+from .models import MAX_ACTIVE_HABITS, Habit
 
-def calculate_habit_streak(habit):
-    """Calculates consecutive days completed up to today or yesterday."""
-    logs = HabitLog.objects.filter(habit=habit).order_by('-completed_date').values_list('completed_date', flat=True)
-    if not logs:
-        return 0
 
-    log_dates = set(logs)
-    today = timezone.now().date()
-    yesterday = today - timedelta(days=1)
+class HabitError(Exception):
+    """A habit rule was broken; the message is safe to show to the user."""
 
-    # Streak is active if logged today or yesterday
-    if today in log_dates:
-        current_check = today
-    elif yesterday in log_dates:
-        current_check = yesterday
-    else:
-        return 0
 
-    streak = 0
-    while current_check in log_dates:
-        streak += 1
-        current_check -= timedelta(days=1)
+def active_habit_count(user):
+    return Habit.objects.filter(user=user, is_active=True).count()
 
-    return streak
+
+def check_can_add_active_habit(user):
+    """BR-08: a user may have at most 20 active habits at a time."""
+    if active_habit_count(user) >= MAX_ACTIVE_HABITS:
+        raise HabitError(f"You already have {MAX_ACTIVE_HABITS} active habits. Deactivate or delete one first.")
+
+
+def deactivate_habit(habit, now=None):
+    """BR-12 / BR-13: an inactive habit has no reminder and takes no completions; its streak is frozen."""
+    from gamification.services import freeze_streak
+
+    freeze_streak(habit, now)
+    habit.is_active = False
+    habit.reminder_time = None
+    habit.save(update_fields=["is_active", "reminder_time", "updated_at"])
+
+
+def activate_habit(habit, now=None):
+    check_can_add_active_habit(habit.user)  # BR-08
+    habit.is_active = True
+    habit.save(update_fields=["is_active", "updated_at"])
+    from gamification.services import resume_streak
+
+    resume_streak(habit, now)
+
+
+def soft_delete_habit(habit, now=None):
+    """BR-11: soft delete. History, earned XP and badges are kept; the habit just disappears from the app."""
+    from django.utils import timezone
+
+    habit.deleted_at = now or timezone.now()
+    habit.is_active = False
+    habit.reminder_time = None
+    habit.save(update_fields=["deleted_at", "is_active", "reminder_time", "updated_at"])

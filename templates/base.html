@@ -6,7 +6,7 @@
   <title>{% block title %}LevelUp Life{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
 <body>
@@ -17,6 +17,7 @@
         <a href="{% url 'dashboard' %}" {% if request.resolver_match.url_name == 'user_dashboard' or request.resolver_match.url_name == 'admin_dashboard' %}aria-current="page"{% endif %}>
           {% if user.is_admin_role %}Admin dashboard{% else %}My dashboard{% endif %}
         </a>
+        {% if not user.is_staff %}<a href="{% url 'habit_list' %}" {% if request.resolver_match.url_name|slice:':6' == 'habit_' %}aria-current="page"{% endif %}>My habits</a>{% endif %}
         <a href="{% url 'profile' %}" {% if request.resolver_match.url_name == 'profile' or request.resolver_match.url_name == 'profile_edit' %}aria-current="page"{% endif %}>Profile</a>
         {% if user.is_staff %}<a href="{% url 'admin:index' %}">Django admin</a>{% endif %}
       {% endif %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ habit.title }} · LevelUp Life{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted crumb"><a href="{% url 'habit_list' %}">&larr; My habits</a></p>
+    <h1>{{ habit.title }}</h1>
+    <div class="chips">
+      <span class="chip">{{ habit.get_frequency_display }}</span>
+      <span class="chip chip-{{ habit.difficulty|lower }}">{{ habit.get_difficulty_display }} · {{ habit.xp_reward }} XP</span>
+      {% if not habit.is_active %}<span class="chip chip-off">Inactive</span>{% endif %}
+      {% for tag in habit.tags.all %}<span class="chip chip-tag">#{{ tag.name }}</span>{% endfor %}
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-ghost" href="{% url 'habit_edit' habit.pk %}">Edit</a>
+    <form method="post" action="{% url 'habit_toggle' habit.pk %}">{% csrf_token %}
+      <button class="btn btn-ghost" type="submit">{% if habit.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+    </form>
+    <a class="btn btn-danger" href="{% url 'habit_delete' habit.pk %}">Delete</a>
+  </div>
+</div>
+
+<section class="grid3">
+  <div class="card stat"><span class="stat-n">{{ current_streak }}</span><span class="muted">Current streak ({{ habit.period_label }}s)</span></div>
+  <div class="card stat"><span class="stat-n">{{ longest_streak }}</span><span class="muted">Longest streak</span></div>
+  <div class="card stat"><span class="stat-n">{{ completion_count }}</span><span class="muted">Total completions</span></div>
+</section>
+
+{% if habit.is_active %}
+<section class="card">
+  <h2>Log a completion</h2>
+  <form method="post" action="{% url 'habit_complete' habit.pk %}" class="inline-form">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <input type="text" name="note" maxlength="255" placeholder="Optional note, e.g. 5 km in 30 minutes" aria-label="Optional note">
+    <button class="btn btn-xp" type="submit">Complete +{{ habit.xp_reward }} XP</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Details</h2>
+  <dl class="details">
+    <div class="span2"><dt>Description</dt><dd>{{ habit.description|default:"No description." }}</dd></div>
+    <div><dt>Reminder time</dt><dd>{{ habit.reminder_time|time:"g:i A"|default:"None" }}</dd></div>
+    <div><dt>Tracking since</dt><dd>{{ habit.start_date|date:"F j, Y" }}</dd></div>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Recent completions</h2>
+  {% if history %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{% if habit.frequency == "WEEKLY" %}Week of{% else %}Day{% endif %}</th><th>Logged at</th><th>XP</th><th>Note</th><th></th></tr></thead>
+      <tbody>
+      {% for c in history %}
+        <tr>
+          <td>{{ c.period_start|date:"M j, Y" }}</td><td>{{ c.completed_at|date:"M j, g:i A" }}</td><td>+{{ c.xp_earned }}</td><td>{{ c.note|default:"" }}</td>
+          <td>{% if c.id == undo_id %}<form method="post" action="{% url 'completion_undo' c.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-ghost btn-sm" type="submit">Undo</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No completions yet.</p>{% endif %}
+</section>
+{% endblock %}
