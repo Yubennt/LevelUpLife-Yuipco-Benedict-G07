@@ -29,8 +29,15 @@ from django.db.models import Max  # noqa: E402
 
 from habits.models import Habit, HabitCompletion  # noqa: E402
 
-from .models import HabitStreak  # noqa: E402
+from .models import HabitStreak, LevelUpNotification  # noqa: E402
 from .periods import local_date, period_start, previous_period  # noqa: E402
+
+
+MAX_PG_BIGINT = 9223372036854775807
+
+
+def _is_valid_pk(value):
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PG_BIGINT
 
 
 class GamificationError(Exception):
@@ -51,6 +58,8 @@ def complete_habit(user, habit_id, note="", now=None):
     note = (note or "").strip()
     if len(note) > 255:
         raise GamificationError("A note can be at most 255 characters.")
+    if not _is_valid_pk(habit_id):
+        raise GamificationError("That habit could not be found.")
     User = get_user_model()
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)
@@ -89,11 +98,15 @@ def complete_habit(user, habit_id, note="", now=None):
         locked_user.total_xp += habit.xp_reward
         locked_user.save(update_fields=["total_xp"])  # User.save() recalculates the level (BR-19/20)
         gained = list(Level.objects.filter(level_number__gt=old_level, level_number__lte=locked_user.current_level_id).order_by("level_number"))
+        for level in gained:  # ISS-01: persistent notification, one per level reached
+            LevelUpNotification.objects.get_or_create(user=locked_user, level=level)
     return CompletionResult(completion, streak, habit.xp_reward, gained)
 
 
 def undo_completion(user, completion_id, now=None):
     """BR-17: only on the same calendar day. Removes the completion and deducts exactly the XP it awarded."""
+    if not _is_valid_pk(completion_id):
+        raise GamificationError("That completion could not be found.")
     now = now or timezone.now()
     User = get_user_model()
     with transaction.atomic():
@@ -139,7 +152,7 @@ def effective_streak(habit, streak, user, now=None):
 
 def freeze_streak(habit, now=None):
     """Called when a habit is deactivated: record any streak that had already lapsed, then freeze the rest."""
-    streak = HabitStreak.objects.filter(habit=habit).first()
+    streak = HabitStreak.objects.select_for_update().filter(habit=habit).first()
     if streak and streak.current_streak and effective_streak(habit, streak, habit.user, now) == 0:
         streak.current_streak = 0
         streak.save()
@@ -147,7 +160,7 @@ def freeze_streak(habit, now=None):
 
 def resume_streak(habit, now=None):
     """Called when a habit is reactivated: the frozen streak carries on if it is completed in the first period."""
-    streak = HabitStreak.objects.filter(habit=habit).first()
+    streak = HabitStreak.objects.select_for_update().filter(habit=habit).first()
     if streak and streak.current_streak and streak.last_completed_period:
         prev = previous_period(habit.frequency, period_start(habit.frequency, local_date(habit.user, now)))
         if streak.last_completed_period < prev:

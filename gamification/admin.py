@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from habits.admin import ReadOnlyAdmin
 
-from .models import HabitStreak, Level
+from .models import HabitStreak, Level, LevelUpNotification
 
 
 @admin.register(Level)
@@ -24,3 +24,10 @@ class LevelAdmin(admin.ModelAdmin):
 @admin.register(HabitStreak)
 class HabitStreakAdmin(ReadOnlyAdmin):
     list_display = ("habit", "current_streak", "longest_streak", "last_completed_period")
+    list_select_related = ("habit",)
+
+
+@admin.register(LevelUpNotification)
+class LevelUpNotificationAdmin(ReadOnlyAdmin):
+    list_display = ("user", "level", "created_at", "read_at")
+    list_select_related = ("user", "level")

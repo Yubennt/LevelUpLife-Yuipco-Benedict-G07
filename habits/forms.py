@@ -1,4 +1,6 @@
 from django import forms
+from django.contrib.auth import get_user_model
+from django.db import transaction
 
 from .models import MAX_TAGS_PER_HABIT, XP_BY_DIFFICULTY, Difficulty, Habit, Tag
 from .services import HabitError, check_can_add_active_habit
@@ -26,6 +28,7 @@ class HabitForm(forms.ModelForm):
         self.user = user
         super().__init__(*args, **kwargs)
         self.fields["title"].help_text = "1 to 100 characters."
+        self.fields["reminder_time"].help_text = "Reminder delivery is not available yet; the time is saved for when it is."
         self.fields["difficulty"].choices = [(v, f"{label} · {XP_BY_DIFFICULTY[v]} XP") for v, label in Difficulty.choices]
         self.fields["difficulty"].help_text = "Harder habits earn more XP every time you complete them."
         if self.instance.pk:
@@ -43,6 +46,10 @@ class HabitForm(forms.ModelForm):
         if clash.exists():  # BR-09
             raise forms.ValidationError("You already have a habit with this title.")
         return title
+
+    def clean_description(self):
+        description = (self.cleaned_data.get("description") or "").strip()
+        return description or None
 
     def clean_tags(self):
         names, seen = [], set()
@@ -73,10 +80,18 @@ class HabitForm(forms.ModelForm):
         habit = super().save(commit=False)
         habit.user = self.user
         if commit:
-            habit.save()
-            tags = []
-            for name in self.cleaned_data["tags"]:
-                tag = Tag.objects.filter(user=self.user, name__iexact=name).first() or Tag.objects.create(user=self.user, name=name)
-                tags.append(tag)
-            habit.tags.set(tags)
+            User = get_user_model()
+            is_new = habit.pk is None
+            with transaction.atomic():
+                User.objects.select_for_update().get(pk=self.user.pk)
+                if is_new:
+                    check_can_add_active_habit(self.user)  # BR-08 enforced under lock
+                habit.save()
+                tags = []
+                for name in self.cleaned_data["tags"]:
+                    tag = Tag.objects.filter(user=self.user, name__iexact=name).first()
+                    if tag is None:
+                        tag = Tag.objects.create(user=self.user, name=name)
+                    tags.append(tag)
+                habit.tags.set(tags)
         return habit
