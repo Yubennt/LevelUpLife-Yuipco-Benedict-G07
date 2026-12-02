@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}My dashboard · LevelUp Life{% endblock %}
 {% block content %}
+{% if unread_notifications %}<p class="msg"><a href="{% url 'notifications' %}">You have {{ unread_notifications }} new level-up notification{{ unread_notifications|pluralize }}.</a></p>{% endif %}
 <section class="card character">
   {% include "partials/_avatar.html" with person=user size="lg" %}
   <div class="char-main">
