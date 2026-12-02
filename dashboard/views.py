@@ -4,11 +4,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models import F, OuterRef, Subquery, Sum
 from django.db.models.functions import Coalesce
+from django.contrib import messages
+from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 from django.utils import timezone
 
 from accounts.decorators import admin_required, member_required
-from gamification.models import Level
+from gamification.models import Level, LevelUpNotification
 from habits.models import Habit, HabitCompletion
 from gamification.services import level_progress, todays_habits
 
@@ -36,6 +39,7 @@ def user_dashboard(request):
         "done_count": sum(1 for i in items if i["done"]),
         "habit_count": len(items),
         "best_streak": max((i["streak"] for i in items), default=0),
+        "unread_notifications": LevelUpNotification.objects.filter(user=request.user, read_at__isnull=True).count(),
     }
     return render(request, "dashboard/user.html", context)
 
@@ -65,3 +69,20 @@ def admin_dashboard(request):
         "recent_users": users.select_related("current_level").order_by("-date_joined")[:25],
     }
     return render(request, "dashboard/admin.html", context)
+
+
+@member_required
+def notifications(request):
+    """ISS-01: the signed-in player's own level-up notifications, newest first."""
+    qs = LevelUpNotification.objects.filter(user=request.user).select_related("level")
+    page = Paginator(qs, 25).get_page(request.GET.get("page"))
+    unread = qs.filter(read_at__isnull=True).count()
+    return render(request, "dashboard/notifications.html", {"page": page, "unread": unread})
+
+
+@member_required
+@require_POST
+def notifications_mark_read(request):
+    updated = LevelUpNotification.objects.filter(user=request.user, read_at__isnull=True).update(read_at=timezone.now())
+    messages.success(request, f"Marked {updated} notification(s) as read." if updated else "You have no unread notifications.")
+    return redirect("notifications")

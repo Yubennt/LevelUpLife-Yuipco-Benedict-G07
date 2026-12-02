@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Session expired · LevelUp Life{% endblock %}
+{% block content %}
+<section class="card auth wide">
+  <p class="kicker">Error 403</p>
+  <h1>That form expired</h1>
+  <p class="muted">Your security token was missing or out of date, so nothing was changed. Go back, reload the page and try again.</p>
+  <div class="actions">
+    <a class="btn" href="{% url 'home' %}">Back to home</a>
+  </div>
+</section>
+{% endblock %}

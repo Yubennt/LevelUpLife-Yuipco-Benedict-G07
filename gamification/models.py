@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -43,3 +44,27 @@ class HabitStreak(models.Model):
 
     def __str__(self):
         return f"habit {self.habit_id}: {self.current_streak} (best {self.longest_streak})"
+
+
+class LevelUpNotification(models.Model):
+    """ISS-01: a persistent record of every level a player reached (one per user and level)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="level_notifications")
+    # PROTECT: level definitions are seed data and must never disappear under a notification
+    level = models.ForeignKey(Level, on_delete=models.PROTECT, related_name="notifications")
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = "level_up_notifications"
+        ordering = ["-created_at", "-level_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "level"], name="notifications_user_level_unique"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id}: reached level {self.level_id}"
+
+    @property
+    def is_read(self):
+        return self.read_at is not None

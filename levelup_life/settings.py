@@ -140,3 +140,22 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Map Django message levels to the CSS class names used in the templates.
 MESSAGE_TAGS = {message_constants.ERROR: "error"}
+
+# --- Security headers and cookie hardening ---
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# PD3: HTTPS-only settings are switched on from .env (DJANGO_HTTPS=True) once the site is served over HTTPS,
+# so local http://127.0.0.1 development and the test suite keep working.
+HTTPS_ENABLED = env_bool("DJANGO_HTTPS", False)
+SESSION_COOKIE_SECURE = HTTPS_ENABLED
+CSRF_COOKIE_SECURE = HTTPS_ENABLED
+SECURE_SSL_REDIRECT = HTTPS_ENABLED
+SECURE_HSTS_SECONDS = 31536000 if HTTPS_ENABLED else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS_ENABLED
+if HTTPS_ENABLED:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
