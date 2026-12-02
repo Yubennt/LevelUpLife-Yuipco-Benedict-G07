@@ -36,7 +36,7 @@ All XP, level and streak updates run in one `transaction.atomic()` with `select_
 Registration, login/logout with lockout (5 failed attempts → 15 minutes), role-based dashboards, and profile view/edit are unchanged and covered by tests.
 
 ### Not built yet
-Badges (F-10 and badge unlocking), reminder delivery and notifications (F-09), history/analytics reports (F-08), and the *Level-up* notification record (level-ups are currently shown as on-screen messages).
+Badges (F-10 and badge unlocking), reminder delivery (F-09; a reminder time can be saved but nothing is sent yet), and history/analytics reports (F-08). Level-ups are now stored as persistent notifications (PD3, ISS-01).
 
 ## Setup
 ```bash
@@ -68,19 +68,45 @@ Set `DATABASE_URL` in `.env`. SQLite is intentionally rejected.
 | User | friend@levelup.test | Friend-pass-123 |
 
 ### Tests
+The tests need the same PostgreSQL connection as the app (`DATABASE_URL` in `.env`); Django creates and removes a temporary `test_<name>` database, so your real data is never touched. The database user must be allowed to create databases (the default `postgres` user is; on Supabase use a local PostgreSQL for testing).
 ```bash
+# 1. activate the virtual environment and make sure .env exists (see Setup)
+venv\Scripts\activate            # Windows   (macOS/Linux: source venv/bin/activate)
+
+# 2. run the full test suite (accounts, habits, gamification, dashboard): all tests must pass
 python manage.py test
+
+# run one app, one file, or with verbose output
+python manage.py test habits -v 2
+python manage.py test gamification.test_levelup_notifications
+python manage.py test accounts.test_pd3_security
 ```
-The suite covers accounts, habit CRUD and validation, the XP/level/streak engine (including time zones, weekly periods, undo and frozen streaks), dashboards and role access.
+Currently **142 tests, all passing**. PD3 hardening tests live in `habits/tests.py` (`HabitHardeningTests`), `gamification/test_levelup_notifications.py` and `accounts/test_pd3_security.py`.
+The suite covers accounts (registration, login lockout, role dashboards, profile), habit CRUD and validation, the XP/level/streak engine (including time zones, weekly periods, undo and frozen streaks), access control, CSRF enforcement, atomic transactions, XSS escaping, pagination, and custom 404/500 error pages.
+
+To preview the custom 404 and 500 error pages locally, set `DJANGO_DEBUG=False` in `.env` and run `python manage.py runserver --insecure` (`--insecure` lets the dev server serve the CSS while DEBUG is off). Set it back to `True` only during active local debugging.
+
+### Configuration (`.env`, never committed)
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Required. The app refuses to start without it. |
+| `DJANGO_DEBUG` | `False` by default; error pages are the custom 404/500 pages unless it is `True`. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated host names. |
+| `DJANGO_HTTPS` | Set `True` only behind HTTPS: secure cookies, HTTPS redirect and HSTS. |
+| `DATABASE_URL` | PostgreSQL / Supabase connection string. |
 
 ## Branching
-`main` (stable, no direct commits) ← `develop` (integration) ← `feature/<name>`, merged only through Pull Requests; merged feature branches are kept.
+`main` (stable, no direct commits) ← `develop` (integration) ← work branches (`feature/<name>`, `fix/<issue>`, `hardening/<area>`, `test/<area>`), merged only through Pull Requests; merged branches are kept.
 
 | Branch | Pull Requests | Contents |
 |---|---|---|
 | `feature/habit-management` | #1 and #3 (first version), then a new PR | Habit management rebuilt to the SDD: models, constraints, CRUD, tags, search and filters |
 | `feature/habit-logging-gamification` | #2 (first version), then a new PR | Completion logging, XP, levels, streaks, undo, dashboards, integrity check, demo data |
 | `docs/pd2-completion-report` | merged into `develop` | PD2 implementation and completion report (PDF) |
+| `fix/iss-01-levelup-notifications` | PD3 | Persistent level-up notifications (ISS-01), honest reminder help text (ISS-02) |
+| `hardening/security-settings` | PD3 | the unsafe-HTML template filter removed, HTTPS/cookie settings from `.env`, friendly CSRF-failure page |
+| `test/core-feature-tests` | PD3 | Notification, security and standard-feature regression tests |
+| `docs/pd3-hardening-report` | PD3 | PD3 hardening report (PDF in `docs/`) |
 
 When the increment was finished, `develop` was merged into `main` by Pull Request.
 
