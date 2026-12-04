@@ -28,6 +28,12 @@ class RegisterForm(UserCreationForm):
             raise forms.ValidationError("An account with this email already exists.")  # BR-01
         return email
 
+    def clean_display_name(self):
+        name = (self.cleaned_data.get("display_name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Display name is required.")
+        return name
+
 
 class LoginForm(AuthenticationForm):
     # The field keeps the name "username" because Django and django-axes both look for it.
@@ -54,3 +60,13 @@ class ProfileForm(forms.ModelForm):
         self.fields["display_name"].required = True
         self.fields["time_zone"].help_text = "Decides when your day and week start for habits and reminders."
         self.fields["personal_goal"].help_text = "What are you levelling up for?"
+
+    def clean_display_name(self):
+        name = (self.cleaned_data.get("display_name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Display name is required.")
+        return name
+
+    def clean_personal_goal(self):
+        goal = (self.cleaned_data.get("personal_goal") or "").strip()
+        return goal or None

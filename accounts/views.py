@@ -3,6 +3,7 @@ from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, PasswordChangeView
 from django.contrib.messages.views import SuccessMessageMixin
+from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
@@ -18,9 +19,13 @@ def register(request):
     form = RegisterForm(request.POST if request.method == "POST" else None)
     if request.method == "POST":
         if form.is_valid():
-            form.save()
-            messages.success(request, "Account created! Log in to start levelling up.")
-            return redirect("login")
+            try:
+                form.save()
+            except IntegrityError:
+                form.add_error("email", "An account with this email already exists.")
+            else:
+                messages.success(request, "Account created! Log in to start levelling up.")
+                return redirect("login")
         messages.error(request, "Please fix the errors below and try again.")
     return render(request, "registration/register.html", {"form": form})
 
@@ -47,6 +52,10 @@ class UserPasswordChangeView(SuccessMessageMixin, PasswordChangeView):
     template_name = "registration/password_change_form.html"
     success_url = reverse_lazy("profile")
     success_message = "Your password was changed."
+
+    def form_invalid(self, form):
+        messages.error(self.request, "Please fix the errors below.")
+        return super().form_invalid(form)
 
 
 @login_required
