@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Access denied · LevelUp Life{% endblock %}
+{% block content %}
+<section class="card auth wide">
+  <p class="kicker">Error 403</p>
+  <h1>Access denied</h1>
+  <p class="muted">You do not have permission to perform that action or view this page.</p>
+  <div class="actions">
+    <a class="btn" href="{% url 'home' %}">Back to home</a>
+  </div>
+</section>
+{% endblock %}

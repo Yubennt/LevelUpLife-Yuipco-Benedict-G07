@@ -239,6 +239,8 @@ a.habit-row:hover { transform: translateX(3px); box-shadow: inset 0 1px 0 rgba(2
 .done-label::before { content: "✓ "; }
 .inline-form { display: flex; flex-wrap: wrap; gap: .6rem; }
 .inline-form input[type=text] { flex: 1 1 14rem; width: auto; }
+.pagination { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-top: 1rem; flex-wrap: wrap; }
+.pagination .muted { margin: 0; font-size: .88rem; }
 
 @media (max-width: 720px) {
   h1 { font-size: 1.7rem; }

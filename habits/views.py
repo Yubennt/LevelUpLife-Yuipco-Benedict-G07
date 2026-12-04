@@ -1,11 +1,14 @@
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db import IntegrityError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from gamification.models import HabitStreak
 from gamification.periods import local_date
-from gamification.services import GamificationError, complete_habit, effective_streak, undo_completion
+from gamification.services import MAX_PG_BIGINT, GamificationError, complete_habit, effective_streak, undo_completion
 
 from accounts.decorators import member_required
 
@@ -16,6 +19,8 @@ from .services import HabitError, activate_habit, deactivate_habit, soft_delete_
 
 def get_own_habit(request, pk):
     """BR-06: users can only reach their own habits; anything else is a 404."""
+    if pk < 1 or pk > MAX_PG_BIGINT:
+        raise Http404
     return get_object_or_404(Habit.objects.prefetch_related("tags"), pk=pk, user=request.user)
 
 
@@ -23,7 +28,7 @@ def get_own_habit(request, pk):
 def habit_list(request):
     """Read: the signed-in user's own habits, with search and filters (F-07)."""
     habits = Habit.objects.filter(user=request.user).prefetch_related("tags")
-    q = request.GET.get("q", "").strip()
+    q = request.GET.get("q", "").strip()[:100]
     frequency = request.GET.get("frequency", "")
     status = request.GET.get("status", "")
     tag = request.GET.get("tag", "")
@@ -35,8 +40,8 @@ def habit_list(request):
         habits = habits.filter(is_active=True)
     elif status == "inactive":
         habits = habits.filter(is_active=False)
-    if tag.isdigit():
-        habits = habits.filter(tags__id=int(tag), tags__user=request.user)
+    if tag.isdigit() and 1 <= int(tag) <= MAX_PG_BIGINT:
+        habits = habits.filter(tags__id=int(tag), tags__user=request.user).distinct()
     context = {
         "habits": habits.order_by("-is_active", "title"),
         "user_tags": Tag.objects.filter(user=request.user),
@@ -52,9 +57,15 @@ def habit_create(request):
     form = HabitForm(request.POST if request.method == "POST" else None, user=request.user)
     if request.method == "POST":
         if form.is_valid():
-            habit = form.save()
-            messages.success(request, f"Habit “{habit.title}” created. Each completion earns {habit.xp_reward} XP.")
-            return redirect("habit_list")
+            try:
+                habit = form.save()
+            except HabitError as exc:
+                form.add_error(None, str(exc))
+            except IntegrityError:
+                form.add_error("title", "You already have a habit with this title.")
+            else:
+                messages.success(request, f"Habit “{habit.title}” created. Each completion earns {habit.xp_reward} XP.")
+                return redirect("habit_list")
         messages.error(request, "Please fix the errors below.")
     return render(request, "habits/form.html", {"form": form, "heading": "New habit", "submit_label": "Create habit"})
 
@@ -71,13 +82,19 @@ def redirect_back(request, fallback):
 def habit_detail(request, pk):
     habit = get_own_habit(request, pk)
     streak = HabitStreak.objects.filter(habit=habit).first()
-    history = HabitCompletion.objects.filter(habit=habit, user=request.user)[:30]
-    today_done = next((c for c in history if local_date(request.user, c.completed_at) == local_date(request.user)), None)
+    completions_qs = HabitCompletion.objects.filter(habit=habit, user=request.user)
+    paginator = Paginator(completions_qs, 30)
+    history = paginator.get_page(request.GET.get("page"))
+    today = local_date(request.user)
+    today_done = next(
+        (c for c in completions_qs.order_by("-completed_at")[:5] if local_date(request.user, c.completed_at) == today),
+        None,
+    )
     context = {
         "habit": habit,
         "history": history,
         "undo_id": today_done.id if today_done else None,
-        "completion_count": HabitCompletion.objects.filter(habit=habit).count(),
+        "completion_count": paginator.count,
         "current_streak": effective_streak(habit, streak, request.user),
         "longest_streak": streak.longest_streak if streak else 0,
     }
@@ -90,9 +107,15 @@ def habit_edit(request, pk):
     form = HabitForm(request.POST if request.method == "POST" else None, instance=habit, user=request.user)
     if request.method == "POST":
         if form.is_valid():
-            form.save()
-            messages.success(request, f"Habit “{habit.title}” updated.")
-            return redirect("habit_detail", pk=habit.pk)
+            try:
+                form.save()
+            except HabitError as exc:
+                form.add_error(None, str(exc))
+            except IntegrityError:
+                form.add_error("title", "You already have a habit with this title.")
+            else:
+                messages.success(request, f"Habit “{habit.title}” updated.")
+                return redirect("habit_detail", pk=habit.pk)
         messages.error(request, "Please fix the errors below.")
     return render(request, "habits/form.html", {"form": form, "heading": f"Edit “{habit.title}”", "submit_label": "Save changes"})
 

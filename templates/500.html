@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server error · LevelUp Life</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem;
+      background: #0d1021; color: #eef0ff; font: 16px/1.55 system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      max-width: 560px; width: 100%; padding: 1.75rem;
+      background: linear-gradient(180deg, #171b38, #141833);
+      border: 1px solid #2c3263; border-radius: 6px 22px 6px 22px;
+      box-shadow: 0 18px 34px -24px rgba(0, 0, 0, .85);
+    }
+    .kicker {
+      margin: 0 0 .35rem; font-size: .75rem; font-weight: 700;
+      letter-spacing: .16em; text-transform: uppercase; color: #ffc83d;
+    }
+    h1 { margin: 0 0 .6rem; font-size: 1.85rem; line-height: 1.15; }
+    p { margin: 0 0 1.25rem; color: #a3abdd; }
+    .btn {
+      display: inline-block; padding: .6rem 1.15rem; border-radius: 10px;
+      background: #7457ff; color: #fff; font-weight: 700; text-decoration: none;
+      box-shadow: 0 4px 0 #4a33c4;
+    }
+    .btn:hover { background: #8d75ff; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <p class="kicker">Error 500</p>
+    <h1>Something went wrong</h1>
+    <p>An unexpected error occurred while processing your request. No changes were lost—please try again in a moment.</p>
+    <a class="btn" href="/">Return to LevelUp Life</a>
+  </main>
+</body>
+</html>

@@ -291,3 +291,15 @@ class ProfileTests(TestCase):
         self.client.get(reverse("profile"))
         from django.utils import timezone
         self.assertEqual(str(timezone.get_current_timezone()), "Asia/Manila")
+
+    def test_whitespace_only_display_name_rejected_and_password_error_banner(self):
+        r = self.client.post(reverse("profile_edit"), {"display_name": "   ", "personal_goal": "   ", "time_zone": "UTC"})
+        self.assertIn("display_name", r.context["form"].errors)
+        self.assertContains(r, "Please fix the errors below.")
+
+        r_pw = self.client.post(reverse("password_change"), {
+            "old_password": "wrong",
+            "new_password1": "Str0ng-new-123",
+            "new_password2": "Str0ng-new-123",
+        })
+        self.assertContains(r_pw, "Please fix the errors below.")

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Bad request · LevelUp Life{% endblock %}
+{% block content %}
+<section class="card auth wide">
+  <p class="kicker">Error 400</p>
+  <h1>Bad request</h1>
+  <p class="muted">Your browser sent a request that this server could not process.</p>
+  <div class="actions">
+    <a class="btn" href="{% url 'home' %}">Back to home</a>
+  </div>
+</section>
+{% endblock %}

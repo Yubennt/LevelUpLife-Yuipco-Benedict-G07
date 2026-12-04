@@ -332,3 +332,262 @@ class SeedDemoTests(TestCase):
             self.client.logout()
             r = self.client.post(reverse("login"), {"username": email, "password": pw}, follow=True)
             self.assertRedirects(r, reverse(target))
+
+
+class HabitHardeningTests(TestCase):
+    """PD3 hardening tests: validation, access control, CSRF, error pages, atomicity, XSS, pagination."""
+
+    def setUp(self):
+        self.user = make_user("player@example.com")
+        self.other = make_user("other@example.com")
+        self.admin = make_user("admin@example.com", is_staff=True, display_name="Admin")
+        self.habit = make_habit(self.user, "Morning walk", difficulty="MEDIUM")
+        self.other_habit = make_habit(self.other, "Secret habit", difficulty="EASY")
+
+    def test_valid_habit_create_and_edit_normalizes_whitespace(self):
+        self.client.force_login(self.user)
+        r = self.client.post(reverse("habit_create"), {
+            "title": "  Drink water  ",
+            "description": "   ",
+            "frequency": "DAILY",
+            "difficulty": "EASY",
+            "reminder_time": "",
+            "tags": "health, Hydration",
+        }, follow=True)
+        self.assertRedirects(r, reverse("habit_list"))
+        created = Habit.objects.get(user=self.user, title="Drink water")
+        self.assertIsNone(created.description)
+        self.assertEqual(created.xp_reward, 10)
+
+        r = self.client.post(reverse("habit_edit", args=[created.pk]), {
+            "title": "Drink 2L water",
+            "description": "  Stay hydrated  ",
+            "frequency": "DAILY",
+            "difficulty": "HARD",
+            "reminder_time": "",
+            "tags": "health",
+        }, follow=True)
+        self.assertRedirects(r, reverse("habit_detail", args=[created.pk]))
+        created.refresh_from_db()
+        self.assertEqual((created.title, created.description, created.xp_reward), ("Drink 2L water", "Stay hydrated", 30))
+
+    def test_invalid_whitespace_and_oversized_ids_do_not_crash(self):
+        self.client.force_login(self.user)
+        r = self.client.post(reverse("habit_create"), {
+            "title": "   ",
+            "description": "",
+            "frequency": "DAILY",
+            "difficulty": "EASY",
+            "tags": "",
+        })
+        self.assertIn("title", r.context["form"].errors)
+        self.assertEqual(self.client.get("/habits/999999999999999999999999/").status_code, 404)
+        self.assertEqual(self.client.get(reverse("habit_list"), {"tag": "999999999999999999999999"}).status_code, 200)
+        self.assertEqual(self.client.get(reverse("habit_detail", args=[self.habit.pk]), {"page": "not-a-number"}).status_code, 200)
+
+    def test_all_core_habit_views_require_login(self):
+        from gamification.services import complete_habit
+
+        c = complete_habit(self.user, self.habit.pk).completion
+        get_urls = [
+            reverse("habit_list"),
+            reverse("habit_create"),
+            reverse("habit_detail", args=[self.habit.pk]),
+            reverse("habit_edit", args=[self.habit.pk]),
+            reverse("habit_delete", args=[self.habit.pk]),
+        ]
+        post_urls = [
+            reverse("habit_toggle", args=[self.habit.pk]),
+            reverse("habit_complete", args=[self.habit.pk]),
+            reverse("completion_undo", args=[c.pk]),
+        ]
+        for url in get_urls:
+            self.assertRedirects(self.client.get(url), f"{reverse('login')}?next={url}", msg_prefix=url)
+        for url in post_urls:
+            self.assertRedirects(self.client.post(url), f"{reverse('login')}?next={url}", msg_prefix=url)
+
+    def test_admin_role_blocked_from_all_habit_actions(self):
+        from gamification.services import complete_habit
+
+        c = complete_habit(self.user, self.habit.pk).completion
+        self.client.force_login(self.admin)
+        for url in [
+            reverse("habit_list"),
+            reverse("habit_create"),
+            reverse("habit_detail", args=[self.habit.pk]),
+            reverse("habit_edit", args=[self.habit.pk]),
+            reverse("habit_delete", args=[self.habit.pk]),
+        ]:
+            r = self.client.get(url, follow=True)
+            self.assertRedirects(r, reverse("admin_dashboard"), msg_prefix=url)
+            self.assertContains(r, "have access")
+        for url in [
+            reverse("habit_create"),
+            reverse("habit_edit", args=[self.habit.pk]),
+            reverse("habit_delete", args=[self.habit.pk]),
+            reverse("habit_toggle", args=[self.habit.pk]),
+            reverse("habit_complete", args=[self.habit.pk]),
+            reverse("completion_undo", args=[c.pk]),
+        ]:
+            r = self.client.post(url, {"title": "Admin Hack"})
+            self.assertRedirects(r, reverse("dashboard"), target_status_code=302, msg_prefix=url)
+        self.assertFalse(Habit.objects.filter(user=self.admin).exists())
+
+    def test_blocked_access_to_another_users_habit_and_tags(self):
+        from gamification.services import complete_habit
+
+        other_tag = Tag.objects.create(user=self.other, name="private")
+        self.other_habit.tags.add(other_tag)
+        other_completion = complete_habit(self.other, self.other_habit.pk).completion
+
+        self.client.force_login(self.user)
+        for name in ("habit_detail", "habit_edit", "habit_delete"):
+            self.assertEqual(self.client.get(reverse(name, args=[self.other_habit.pk])).status_code, 404)
+        for name in ("habit_edit", "habit_delete", "habit_toggle", "habit_complete"):
+            self.assertEqual(self.client.post(reverse(name, args=[self.other_habit.pk])).status_code, 404)
+
+        r = self.client.post(reverse("completion_undo", args=[other_completion.pk]), follow=True)
+        self.assertContains(r, "could not be found")
+        self.assertEqual(User.objects.get(pk=self.other.pk).total_xp, 10)
+
+        r_tag = self.client.get(reverse("habit_list"), {"tag": other_tag.pk})
+        self.assertEqual(list(r_tag.context["habits"]), [])
+
+    def test_csrf_token_required_on_post_forms(self):
+        from django.test import Client
+
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.user)
+        for url in [
+            reverse("habit_create"),
+            reverse("habit_complete", args=[self.habit.pk]),
+            reverse("habit_toggle", args=[self.habit.pk]),
+            reverse("habit_delete", args=[self.habit.pk]),
+        ]:
+            self.assertEqual(csrf_client.post(url, {"title": "No CSRF"}).status_code, 403, url)
+
+    def test_state_changing_endpoints_require_post_and_delete_confirms(self):
+        from gamification.services import complete_habit
+
+        c = complete_habit(self.user, self.habit.pk).completion
+        self.client.force_login(self.user)
+        for url in [
+            reverse("habit_toggle", args=[self.habit.pk]),
+            reverse("habit_complete", args=[self.habit.pk]),
+            reverse("completion_undo", args=[c.pk]),
+        ]:
+            self.assertEqual(self.client.get(url).status_code, 405, url)
+
+        confirm = self.client.get(reverse("habit_delete", args=[self.habit.pk]))
+        self.assertEqual(confirm.status_code, 200)
+        self.assertContains(confirm, "Yes, delete this habit")
+        self.assertTrue(Habit.objects.filter(pk=self.habit.pk).exists())
+
+    def test_custom_404_and_500_pages_when_debug_false(self):
+        from django.test import RequestFactory, override_settings
+        from django.views.defaults import server_error
+
+        self.client.force_login(self.user)
+        with override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1"]):
+            r_missing = self.client.get("/nonexistent-quest-page/")
+            self.assertEqual(r_missing.status_code, 404)
+            self.assertContains(r_missing, "Quest not found", status_code=404)
+            self.assertNotContains(r_missing, "Traceback", status_code=404)
+
+            r_other = self.client.get(reverse("habit_detail", args=[self.other_habit.pk]))
+            self.assertEqual(r_other.status_code, 404)
+            self.assertContains(r_other, "Quest not found", status_code=404)
+
+            r_500 = server_error(RequestFactory().get("/"))
+            self.assertEqual(r_500.status_code, 500)
+            self.assertIn(b"Something went wrong", r_500.content)
+            self.assertNotIn(b"Traceback", r_500.content)
+
+    def test_xss_payload_in_habit_fields_is_escaped(self):
+        payload = "<script>alert('xss')</script>"
+        self.client.force_login(self.user)
+        self.client.post(reverse("habit_create"), {
+            "title": payload,
+            "description": payload,
+            "frequency": "DAILY",
+            "difficulty": "EASY",
+            "tags": payload[:30],
+        })
+        created = Habit.objects.get(user=self.user, title=payload)
+        self.client.post(reverse("habit_complete", args=[created.pk]), {"note": payload})
+
+        for r in (
+            self.client.get(reverse("habit_list")),
+            self.client.get(reverse("habit_detail", args=[created.pk])),
+            self.client.get(reverse("user_dashboard")),
+        ):
+            self.assertNotContains(r, payload)
+            self.assertContains(r, "&lt;script&gt;")
+
+    def test_multi_step_habit_save_and_deactivate_are_atomic(self):
+        from unittest.mock import patch
+
+        from gamification.models import HabitStreak
+        from habits.forms import HabitForm
+        from habits.services import deactivate_habit
+
+        form = HabitForm(
+            data={"title": "Atomic Habit", "description": "", "frequency": "DAILY", "difficulty": "EASY", "tags": "atomic"},
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid())
+        with patch("habits.forms.Tag.objects.create", side_effect=RuntimeError("db failure")):
+            with self.assertRaises(RuntimeError):
+                form.save()
+        self.assertFalse(Habit.objects.filter(user=self.user, title="Atomic Habit").exists())
+
+        HabitStreak.objects.create(habit=self.habit, current_streak=3, longest_streak=3)
+        with patch.object(Habit, "save", side_effect=RuntimeError("db failure")):
+            with self.assertRaises(RuntimeError):
+                deactivate_habit(self.habit)
+        self.habit.refresh_from_db()
+        self.assertTrue(self.habit.is_active)
+        self.assertEqual(HabitStreak.objects.get(habit=self.habit).current_streak, 3)
+
+    def test_habit_detail_paginates_completions_beyond_30(self):
+        from datetime import date, timedelta
+
+        from .models import HabitCompletion
+
+        base_day = date(2026, 1, 1)
+        HabitCompletion.objects.bulk_create([
+            HabitCompletion(habit=self.habit, user=self.user, period_start=base_day + timedelta(days=i), xp_earned=20)
+            for i in range(35)
+        ])
+        self.client.force_login(self.user)
+        p1 = self.client.get(reverse("habit_detail", args=[self.habit.pk]))
+        p2 = self.client.get(reverse("habit_detail", args=[self.habit.pk]), {"page": 2})
+        self.assertEqual(len(p1.context["history"]), 30)
+        self.assertEqual(len(p2.context["history"]), 5)
+        self.assertEqual(p1.context["completion_count"], 35)
+        self.assertContains(p1, "Page 1 of 2")
+
+    def test_list_and_dashboard_queries_stay_bounded_with_more_habits(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_login(self.user)
+        t1 = Tag.objects.create(user=self.user, name="t1")
+        self.habit.tags.add(t1)
+        with CaptureQueriesContext(connection) as q_small_list:
+            self.client.get(reverse("habit_list"))
+        with CaptureQueriesContext(connection) as q_small_dash:
+            self.client.get(reverse("user_dashboard"))
+
+        for i in range(8):
+            h = make_habit(self.user, f"Extra {i}")
+            tag = Tag.objects.create(user=self.user, name=f"tag{i}")
+            h.tags.add(tag)
+
+        with CaptureQueriesContext(connection) as q_large_list:
+            self.client.get(reverse("habit_list"))
+        with CaptureQueriesContext(connection) as q_large_dash:
+            self.client.get(reverse("user_dashboard"))
+
+        self.assertEqual(len(q_small_list), len(q_large_list))
+        self.assertEqual(len(q_small_dash), len(q_large_dash))
