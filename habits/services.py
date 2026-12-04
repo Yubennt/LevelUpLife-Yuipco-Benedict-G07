@@ -1,3 +1,7 @@
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.utils import timezone
+
 from .models import MAX_ACTIVE_HABITS, Habit
 
 
@@ -19,26 +23,39 @@ def deactivate_habit(habit, now=None):
     """BR-12 / BR-13: an inactive habit has no reminder and takes no completions; its streak is frozen."""
     from gamification.services import freeze_streak
 
-    freeze_streak(habit, now)
-    habit.is_active = False
-    habit.reminder_time = None
-    habit.save(update_fields=["is_active", "reminder_time", "updated_at"])
+    with transaction.atomic():
+        locked = Habit.objects.select_for_update().get(pk=habit.pk)
+        freeze_streak(locked, now)
+        locked.is_active = False
+        locked.reminder_time = None
+        locked.save(update_fields=["is_active", "reminder_time", "updated_at"])
+    habit.is_active = locked.is_active
+    habit.reminder_time = locked.reminder_time
 
 
 def activate_habit(habit, now=None):
-    check_can_add_active_habit(habit.user)  # BR-08
-    habit.is_active = True
-    habit.save(update_fields=["is_active", "updated_at"])
     from gamification.services import resume_streak
 
-    resume_streak(habit, now)
+    User = get_user_model()
+    with transaction.atomic():
+        User.objects.select_for_update().get(pk=habit.user_id)
+        locked = Habit.objects.select_for_update().get(pk=habit.pk)
+        if not locked.is_active:
+            check_can_add_active_habit(locked.user)  # BR-08
+            locked.is_active = True
+            locked.save(update_fields=["is_active", "updated_at"])
+        resume_streak(locked, now)
+    habit.is_active = locked.is_active
 
 
 def soft_delete_habit(habit, now=None):
     """BR-11: soft delete. History, earned XP and badges are kept; the habit just disappears from the app."""
-    from django.utils import timezone
-
-    habit.deleted_at = now or timezone.now()
-    habit.is_active = False
-    habit.reminder_time = None
-    habit.save(update_fields=["deleted_at", "is_active", "reminder_time", "updated_at"])
+    with transaction.atomic():
+        locked = Habit.objects.select_for_update().get(pk=habit.pk)
+        locked.deleted_at = now or timezone.now()
+        locked.is_active = False
+        locked.reminder_time = None
+        locked.save(update_fields=["deleted_at", "is_active", "reminder_time", "updated_at"])
+    habit.deleted_at = locked.deleted_at
+    habit.is_active = locked.is_active
+    habit.reminder_time = locked.reminder_time
