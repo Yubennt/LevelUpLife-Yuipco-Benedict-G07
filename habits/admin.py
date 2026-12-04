@@ -29,6 +29,7 @@ class HabitAdmin(ReadOnlyAdmin):
 @admin.register(Tag)
 class TagAdmin(ReadOnlyAdmin):
     list_display = ("name", "user")
+    list_select_related = ("user",)
     search_fields = ("name", "user__email")
 
 
@@ -40,7 +41,6 @@ class HabitCompletionAdmin(ReadOnlyAdmin):
     list_display = ("habit", "user", "period_start", "xp_earned", "completed_at")
     list_filter = ("period_start",)
     search_fields = ("habit__title", "user__email")
-    list_select_related = ("user",)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("habit")
+        return super().get_queryset(request).select_related("habit", "user")
