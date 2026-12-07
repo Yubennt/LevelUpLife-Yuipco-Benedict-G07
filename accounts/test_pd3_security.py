@@ -39,9 +39,10 @@ class CsrfAndSettingsTests(TestCase):
 
     def test_debug_and_secret_come_from_the_environment_not_the_code(self):
         source = Path(settings.BASE_DIR, "levelup_life", "settings.py").read_text(encoding="utf-8")
-        self.assertIn('env_bool("DJANGO_DEBUG"', source)
-        self.assertIn('os.getenv("DJANGO_SECRET_KEY")', source)
+        self.assertIn('env_first("SECRET_KEY"', source)
+        self.assertIn('env_first("DEBUG"', source)
         self.assertNotRegex(source, r"SECRET_KEY\s*=\s*['\"]")
+        self.assertNotRegex(source, r"DEBUG\s*=\s*True")
 
     def test_env_file_is_git_ignored(self):
         ignore = Path(settings.BASE_DIR, ".gitignore").read_text(encoding="utf-8").splitlines()

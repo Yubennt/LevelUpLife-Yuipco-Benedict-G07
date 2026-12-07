@@ -1,22 +1,158 @@
 {% extends "base.html" %}
+{% load static assets %}
+{% block title %}LevelUp Life · Turn today’s habits into XP{% endblock %}
+{% block main_class %}wide{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <p class="kicker">A habit tracker that plays like a game</p>
-    <h1>Your habits finally have a level bar.</h1>
-    <p class="lead">Check off a habit, earn XP, keep your streak alive, and unlock badges as you go. LevelUp Life turns the boring parts of self-improvement into progress you can see.</p>
-    <p class="actions"><a class="btn btn-lg" href="{% url 'register' %}">Create your character</a> <a class="btn btn-ghost btn-lg" href="{% url 'login' %}">I already have one</a></p>
+<section class="hero-c" id="top">
+  <p class="pill">Habits, but with a level bar</p>
+  <h1>Turn today’s habits into XP.</h1>
+  <p class="lead">Check a habit off, earn XP and watch your level climb. LevelUp Life keeps your streaks, your history and your progress in one place, so showing up every day finally feels like winning.</p>
+  <p class="actions"><a class="btn btn-lg" href="{% url 'register' %}">Start for free</a> <a class="btn btn-ghost btn-lg" href="{% url 'login' %}">Log in</a></p>
+
+  <div class="card board" id="board">
+    <div class="board-side">
+      <div class="lvl-badge" id="board-level">2</div>
+      <p class="board-name">Sample player</p>
+      <p class="muted" id="board-title" style="margin:0">Level 2 · Apprentice</p>
+      <div class="xp-bar" role="progressbar" id="board-bar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="75" aria-label="XP progress to the next level"><div class="xp-fill" id="board-fill" style="width:75%"></div></div>
+      <p class="muted" id="board-xp" style="margin:0">150 / 200 XP</p>
+    </div>
+    <div class="board-quests">
+      <div class="q-card" data-xp="10" data-name="Drink 2 litres of water">
+        <div><p class="q-title">Drink 2 litres of water</p><div class="chips"><span class="chip chip-easy">Easy · 10 XP</span></div></div>
+        <button type="button" class="btn btn-xp btn-sm">Complete</button>
+      </div>
+      <div class="q-card medium" data-xp="20" data-name="30-minute walk">
+        <div><p class="q-title">30-minute walk</p><div class="chips"><span class="chip chip-medium">Medium · 20 XP</span></div></div>
+        <button type="button" class="btn btn-xp btn-sm">Complete</button>
+      </div>
+      <div class="q-card hard" data-xp="30" data-name="Write tomorrow’s plan">
+        <div><p class="q-title">Write tomorrow’s plan</p><div class="chips"><span class="chip chip-hard">Hard · 30 XP</span></div></div>
+        <button type="button" class="btn btn-xp btn-sm">Complete</button>
+      </div>
+    </div>
+    <p class="board-note" id="board-note" aria-live="polite">Try it: complete a habit and watch the bar move.</p>
   </div>
-  <div class="card preview" aria-hidden="true">
-    <div class="lvl-badge">7</div>
-    <p class="preview-name">Sample player</p>
-    <div class="xp-bar"><div class="xp-fill" style="width:64%"></div></div>
-    <p class="muted">64 / 100 XP to level 8</p>
-    <div class="preview-quests">
-      <div class="preview-quest"><span>Read 20 pages</span><span class="chip chip-easy">+10 XP</span></div>
-      <div class="preview-quest medium"><span>Morning run</span><span class="chip chip-medium">+20 XP</span></div>
-      <div class="preview-quest hard"><span>Weekly review</span><span class="chip chip-hard">+30 XP</span></div>
+</section>
+
+<section class="section" id="rules">
+  <div class="section-head reveal">
+    <h2>Three rules run the whole game</h2>
+    <p>There are no points to memorise. This is all of it.</p>
+  </div>
+  <div class="rules reveal">
+    <div class="card rule">
+      <h3>Harder habits pay more</h3>
+      <p>You pick a difficulty when you create a habit, and every completion earns that much XP.</p>
+      <div class="rule-visual">
+        <div class="xp-row"><span>Easy</span><div class="xp-track"><i style="--w:33%"></i></div><b>10 XP</b></div>
+        <div class="xp-row"><span>Medium</span><div class="xp-track"><i style="--w:66%"></i></div><b>20 XP</b></div>
+        <div class="xp-row"><span>Hard</span><div class="xp-track"><i style="--w:100%"></i></div><b>30 XP</b></div>
+      </div>
+    </div>
+    <div class="card rule" id="streak-rule">
+      <h3>Streaks reward showing up</h3>
+      <p>Finish a habit on back-to-back days (or weeks) to grow its streak. Tap the days to see how one gap breaks it.</p>
+      <div class="rule-visual">
+        <div class="dots" role="group" aria-label="Days of a sample week">
+          <button type="button" class="dot-day" aria-pressed="true" aria-label="Monday">M</button>
+          <button type="button" class="dot-day" aria-pressed="true" aria-label="Tuesday">T</button>
+          <button type="button" class="dot-day" aria-pressed="true" aria-label="Wednesday">W</button>
+          <button type="button" class="dot-day" aria-pressed="false" aria-label="Thursday">T</button>
+          <button type="button" class="dot-day" aria-pressed="true" aria-label="Friday">F</button>
+          <button type="button" class="dot-day" aria-pressed="false" aria-label="Saturday">S</button>
+          <button type="button" class="dot-day" aria-pressed="false" aria-label="Sunday">S</button>
+        </div>
+        <p class="dots-out" id="streak-out" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="card rule">
+      <h3>Each level asks for a little more</h3>
+      <p>Level n needs 50 × n × (n − 1) XP in total, so the first levels fly by and later ones take commitment.</p>
+      <div class="rule-visual">
+        <div class="lvl-bars" role="img" aria-label="XP needed for levels 1 to 8: 0, 100, 300, 600, 1000, 1500, 2100 and 2800">
+          <div class="lvl-col" style="--h:.02; --n:0" title="Level 1: 0 XP"><i></i>1</div>
+          <div class="lvl-col" style="--h:.036; --n:1" title="Level 2: 100 XP"><i></i>2</div>
+          <div class="lvl-col" style="--h:.107; --n:2" title="Level 3: 300 XP"><i></i>3</div>
+          <div class="lvl-col" style="--h:.214; --n:3" title="Level 4: 600 XP"><i></i>4</div>
+          <div class="lvl-col" style="--h:.357; --n:4" title="Level 5: 1,000 XP"><i></i>5</div>
+          <div class="lvl-col" style="--h:.536; --n:5" title="Level 6: 1,500 XP"><i></i>6</div>
+          <div class="lvl-col" style="--h:.75; --n:6" title="Level 7: 2,100 XP"><i></i>7</div>
+          <div class="lvl-col" style="--h:1; --n:7" title="Level 8: 2,800 XP"><i></i>8</div>
+        </div>
+      </div>
     </div>
   </div>
 </section>
+
+<section class="section" id="planner">
+  <div class="section-head reveal">
+    <h2>How many days to level 5?</h2>
+    <p>Pick a difficulty and how many habits you finish each day. The stairs show when each level arrives if you never skip a day.</p>
+  </div>
+  <div class="card planner reveal" id="pl">
+    <div class="pl-controls">
+      <fieldset>
+        <legend>Habit difficulty</legend>
+        <div class="seg" role="group" aria-label="Habit difficulty">
+          <button type="button" data-xp="10" aria-pressed="false">Easy · 10 XP</button>
+          <button type="button" data-xp="20" aria-pressed="true">Medium · 20 XP</button>
+          <button type="button" data-xp="30" aria-pressed="false">Hard · 30 XP</button>
+        </div>
+      </fieldset>
+      <div>
+        <label class="lab" for="pl-count">Habits finished each day</label>
+        <div class="range-row"><input type="range" id="pl-count" min="1" max="5" value="2"><output id="pl-count-out" for="pl-count">2 habits</output></div>
+      </div>
+    </div>
+    <p class="pl-summary" id="pl-summary" aria-live="polite"></p>
+    <ol class="stairs" id="stairs" aria-label="Days until each level"></ol>
+  </div>
+</section>
+
+<section class="section" id="inside">
+  <div class="section-head reveal">
+    <h2>What’s inside</h2>
+    <p>Built around one daily loop: add a habit, complete it, level up.</p>
+  </div>
+  <div class="inside reveal">
+    <div class="card group">
+      <h3>Track</h3>
+      <ul class="tick-list">
+        <li>Daily and weekly habits, edited or paused any time</li>
+        <li>Tags, search and filters to find the one you want</li>
+        <li>Pausing a habit freezes its streak instead of breaking it</li>
+      </ul>
+    </div>
+    <div class="card group">
+      <h3>Reward</h3>
+      <ul class="tick-list">
+        <li>XP for every completion, set by difficulty</li>
+        <li>Levels with titles, from Novice upward</li>
+        <li>Current and longest streaks in your own time zone</li>
+        <li>Undo a slip on the same day and the XP comes back</li>
+      </ul>
+    </div>
+    <div class="card group">
+      <h3>Protect</h3>
+      <ul class="tick-list">
+        <li>Your habits are visible only to you</li>
+        <li>Accounts lock for 15 minutes after five wrong passwords</li>
+        <li>Light and dark mode with ten accent colors</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="cta reveal">
+  <h2>Level 2 is five medium habits away.</h2>
+  <p>Create an account, add your first habit and earn your first XP today.</p>
+  <a class="btn btn-lg" href="{% url 'register' %}">Create your account</a>
+</section>
+
+<footer class="footer">
+  <span>LevelUp Life · a gamified habit tracker</span>
+  <a href="#top">Back to top</a>
+</footer>
 {% endblock %}
+{% block scripts %}<script src="{% asset 'js/landing.js' %}" defer></script>{% endblock %}
