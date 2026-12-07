@@ -2,16 +2,21 @@
 {% block title %}Log in · LevelUp Life{% endblock %}
 {% block content %}
 <section class="card auth">
-  <p class="kicker">Player login</p>
+  <p class="kicker">Welcome back</p>
   <h1>Log in</h1>
   <p class="muted">Log in with the email you registered with.</p>
   <form method="post" novalidate>
     {% csrf_token %}
     {% for error in form.non_field_errors %}<p class="msg error">{{ error }}</p>{% endfor %}
-    {% for field in form %}{% include "partials/_field.html" %}{% endfor %}
+    <fieldset class="role-switch">
+      <legend>Log in as</legend>
+      <label><input type="radio" name="role" value="player" {% if form.role.value != "admin" %}checked{% endif %}><span>Player</span></label>
+      <label><input type="radio" name="role" value="admin" {% if form.role.value == "admin" %}checked{% endif %}><span>Admin</span></label>
+    </fieldset>
+    {% for field in form %}{% if field.name != "role" %}{% include "partials/_field.html" %}{% endif %}{% endfor %}
     <input type="hidden" name="next" value="{{ next }}">
     <button class="btn btn-block" type="submit">Log in</button>
   </form>
-  <p class="muted">New here? <a href="{% url 'register' %}">Create an account</a></p>
+  <p class="muted">New here? <a href="{% url 'register' %}">Create a player account</a></p>
 </section>
 {% endblock %}

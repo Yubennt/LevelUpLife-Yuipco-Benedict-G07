@@ -8,7 +8,8 @@ from django.views.decorators.http import require_POST
 
 from gamification.models import HabitStreak
 from gamification.periods import local_date
-from gamification.services import MAX_PG_BIGINT, GamificationError, complete_habit, effective_streak, undo_completion
+from gamification.services import (MAX_PG_BIGINT, GamificationError, complete_habit, effective_streak,
+                                   habit_states, undo_completion)
 
 from accounts.decorators import member_required
 
@@ -42,8 +43,10 @@ def habit_list(request):
         habits = habits.filter(is_active=False)
     if tag.isdigit() and 1 <= int(tag) <= MAX_PG_BIGINT:
         habits = habits.filter(tags__id=int(tag), tags__user=request.user).distinct()
+    habits = list(habits.order_by("-is_active", "title"))
     context = {
-        "habits": habits.order_by("-is_active", "title"),
+        "habits": habits,
+        "items": habit_states(request.user, habits),  # same order; adds done / undo / streak for the Complete and Undo buttons
         "user_tags": Tag.objects.filter(user=request.user),
         "frequencies": Frequency.choices,
         "filters": {"q": q, "frequency": frequency, "status": status, "tag": tag},

@@ -53,7 +53,9 @@ class LevelUpNotificationServiceTests(TestCase):
             LevelUpNotification.objects.create(user=self.user, level=Level.objects.get(pk=2))
 
 
-class NotificationViewTests(TestCase):
+class NotificationBellTests(TestCase):
+    """The small bell in the top bar (SDD F-09, BR-06, BR-20). There is no separate notifications page."""
+
     def setUp(self):
         self.user = make_user("p@example.com")
         self.other = make_user("o@example.com")
@@ -61,34 +63,63 @@ class NotificationViewTests(TestCase):
         self.mine = LevelUpNotification.objects.create(user=self.user, level=Level.objects.get(pk=2))
         self.theirs = LevelUpNotification.objects.create(user=self.other, level=Level.objects.get(pk=3))
 
-    def test_login_required(self):
-        for name in ("notifications", "notifications_mark_read"):
-            r = self.client.get(reverse(name))
-            self.assertEqual(r.status_code, 302)
-            self.assertIn(reverse("login"), r["Location"])
-
-    def test_list_shows_only_own_notifications(self):
+    def test_there_is_no_standalone_notifications_page(self):
         self.client.force_login(self.user)
-        r = self.client.get(reverse("notifications"))
-        self.assertContains(r, "You reached level 2")
-        self.assertNotContains(r, "You reached level 3")
+        self.assertEqual(self.client.get("/notifications/").status_code, 404)
 
-    def test_mark_read_requires_post_and_only_touches_own_rows(self):
+    def test_bell_shows_only_the_players_own_level_ups_and_an_unread_count(self):
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse("notifications_mark_read")).status_code, 405)
-        self.mine.refresh_from_db()
-        self.assertIsNone(self.mine.read_at)
-        r = self.client.post(reverse("notifications_mark_read"))
-        self.assertRedirects(r, reverse("notifications"))
+        html = self.client.get(reverse("user_dashboard")).content.decode()
+        self.assertIn('id="bell-toggle"', html)
+        self.assertIn('class="badge">1<', html)
+        self.assertIn("Level 2", html)
+        self.assertNotIn("Level 3", html)            # another player's notification stays private (BR-06)
+
+    def test_bell_is_on_player_pages_but_not_for_admins_or_visitors(self):
+        self.assertNotContains(self.client.get(reverse("login")), 'id="bell-toggle"')
+        self.client.force_login(self.admin)
+        self.assertNotContains(self.client.get(reverse("admin_dashboard")), 'id="bell-toggle"')
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse("habit_list")), 'id="bell-toggle"')
+
+    def test_empty_bell_says_so_and_has_no_badge(self):
+        LevelUpNotification.objects.filter(user=self.user).delete()
+        self.client.force_login(self.user)
+        html = self.client.get(reverse("user_dashboard")).content.decode()
+        self.assertIn("No level-ups yet", html)
+        self.assertNotIn('class="badge"', html)
+
+    def test_mark_all_read_clears_own_unread_only_and_returns_to_the_page(self):
+        self.client.force_login(self.user)
+        r = self.client.post(reverse("notifications_mark_read"), {"next": reverse("habit_list")})
+        self.assertRedirects(r, reverse("habit_list"))
         self.mine.refresh_from_db(); self.theirs.refresh_from_db()
         self.assertIsNotNone(self.mine.read_at)
-        self.assertIsNone(self.theirs.read_at)  # another player's record is untouched
+        self.assertIsNone(self.theirs.read_at)       # nobody else's record is touched
+        self.assertNotContains(self.client.get(reverse("user_dashboard")), 'class="badge"')
 
-    def test_admin_is_blocked_from_player_notifications(self):
-        self.client.force_login(self.admin)
-        r = self.client.get(reverse("notifications"))
-        self.assertRedirects(r, reverse("dashboard"), fetch_redirect_response=False)
-
-    def test_dashboard_announces_unread_level_up(self):
+    def test_mark_read_ignores_a_redirect_outside_the_site(self):
         self.client.force_login(self.user)
-        self.assertContains(self.client.get(reverse("user_dashboard")), "1 new level-up notification")
+        r = self.client.post(reverse("notifications_mark_read"), {"next": "https://evil.example/x"})
+        self.assertEqual(r.status_code, 302)
+        self.assertNotIn("evil.example", r["Location"])
+
+    def test_mark_read_is_post_only_needs_login_and_needs_csrf(self):
+        from django.test import Client
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse("notifications_mark_read")).status_code, 405)
+        anon = Client()
+        r = anon.post(reverse("notifications_mark_read"))
+        self.assertIn(reverse("login"), r["Location"])
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.user)
+        self.assertEqual(strict.post(reverse("notifications_mark_read")).status_code, 403)
+        self.mine.refresh_from_db()
+        self.assertIsNone(self.mine.read_at)
+
+    def test_admin_cannot_use_the_players_mark_read_endpoint(self):
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("notifications_mark_read"))
+        self.assertRedirects(r, reverse("dashboard"), fetch_redirect_response=False)
+        self.mine.refresh_from_db()
+        self.assertIsNone(self.mine.read_at)

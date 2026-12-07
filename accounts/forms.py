@@ -38,10 +38,26 @@ class RegisterForm(UserCreationForm):
 class LoginForm(AuthenticationForm):
     # The field keeps the name "username" because Django and django-axes both look for it.
     username = forms.CharField(label="Email", widget=forms.EmailInput(attrs={"autofocus": True, "autocomplete": "email"}))
+    # "Log in as": Player or Admin. The choice is checked on the server against is_staff (BR-04), so it is not just
+    # cosmetic. If the field is not sent at all, the account is simply signed in by its own role (older clients/tests).
+    role = forms.ChoiceField(
+        label="Log in as", required=False, initial="player",
+        choices=[("player", "Player"), ("admin", "Admin")], widget=forms.RadioSelect,
+    )
     error_messages = {
         "invalid_login": "Incorrect email or password. Please try again.",
         "inactive": "This account is deactivated.",
+        "not_admin": "This account is not an administrator. Choose Player to log in.",
+        "admin_only": "This is an administrator account. Choose Admin to log in.",
     }
+
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)  # keeps the "deactivated account" check (BR-05)
+        role = self.cleaned_data.get("role")
+        if role == "admin" and not user.is_staff:
+            raise forms.ValidationError(self.error_messages["not_admin"], code="not_admin")
+        if role == "player" and user.is_staff:
+            raise forms.ValidationError(self.error_messages["admin_only"], code="admin_only")
 
 
 class ProfileForm(forms.ModelForm):
