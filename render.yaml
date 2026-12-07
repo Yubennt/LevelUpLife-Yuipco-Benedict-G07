@@ -1,0 +1,42 @@
+# Render Blueprint: deploys LevelUp Life as a web service that talks to a Supabase PostgreSQL database.
+# Render dashboard > New > Blueprint > pick this repository. Values marked sync:false are asked for once.
+services:
+  - type: web
+    name: levelup-life
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: bash build.sh
+    startCommand: gunicorn levelup_life.wsgi:application --bind 0.0.0.0:$PORT --workers 2
+    healthCheckPath: /healthz/
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: ALLOWED_HOSTS
+        value: .onrender.com
+      # Supabase > Connect > Session pooler
+      - key: DB_NAME
+        value: postgres
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_SSLMODE
+        value: require
+      # Optional first admin (created by build.sh when both are set)
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
+      - key: DJANGO_SUPERUSER_DISPLAY_NAME
+        value: Admin
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false

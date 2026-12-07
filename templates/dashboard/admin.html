@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Admin dashboard · LevelUp Life{% endblock %}
 {% block content %}
-<h1>Admin dashboard</h1>
+<div class="page-head">
+  <h1>Admin dashboard</h1>
+  <a class="btn btn-ghost btn-sm" href="{% url 'admin:index' %}">Open Django Admin</a>
+</div>
 <section class="grid4">
   <div class="card stat"><span class="stat-n">{{ total_users }}</span><span class="muted">Total accounts</span></div>
   <div class="card stat"><span class="stat-n">{{ active_users }}</span><span class="muted">Active</span></div>

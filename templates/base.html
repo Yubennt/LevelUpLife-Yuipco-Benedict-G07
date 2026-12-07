@@ -1,36 +1,82 @@
-{% load static %}<!DOCTYPE html>
-<html lang="en">
+{% load static assets %}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{% block title %}LevelUp Life{% endblock %}</title>
+  <script>
+    /* Apply the saved appearance before the page paints, so there is no flash of the wrong theme. */
+    (function () {
+      var root = document.documentElement, s = {};
+      try { s = JSON.parse(localStorage.getItem("lul-theme")) || {}; } catch (e) {}
+      var mode = s.mode === "light" || s.mode === "dark" ? s.mode
+        : (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      root.setAttribute("data-theme", mode);
+      root.setAttribute("data-accent", typeof s.accent === "string" && /^[a-z]{3,12}$/.test(s.accent) ? s.accent : "blue");
+      root.classList.add("js");   /* lets the CSS hide scroll-reveal items only when scripts can reveal them again */
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% asset 'css/style.css' %}">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="{% url 'home' %}"><span class="brand-mark">LV</span> LevelUp Life</a>
-    <nav class="topnav" aria-label="Main">
-      {% if user.is_authenticated %}
-        <a href="{% url 'dashboard' %}" {% if request.resolver_match and request.resolver_match.url_name == 'user_dashboard' or request.resolver_match and request.resolver_match.url_name == 'admin_dashboard' %}aria-current="page"{% endif %}>
-          {% if user.is_admin_role %}Admin dashboard{% else %}My dashboard{% endif %}
-        </a>
-        {% if not user.is_staff %}<a href="{% url 'notifications' %}" {% if request.resolver_match and request.resolver_match.url_name == 'notifications' %}aria-current="page"{% endif %}>Notifications</a>
-        <a href="{% url 'habit_list' %}" {% if request.resolver_match and request.resolver_match.url_name|slice:':6' == 'habit_' %}aria-current="page"{% endif %}>My habits</a>{% endif %}
-        <a href="{% url 'profile' %}" {% if request.resolver_match and request.resolver_match.url_name == 'profile' or request.resolver_match and request.resolver_match.url_name == 'profile_edit' %}aria-current="page"{% endif %}>Profile</a>
-        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Django admin</a>{% endif %}
-      {% endif %}
-    </nav>
-    <div class="topactions">
-      {% if user.is_authenticated %}
-        <span class="who">{{ user.display_name }} <span class="chip">{% if user.is_staff %}Admin{% else %}Player{% endif %}</span></span>
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost" type="submit">Log out</button></form>
-      {% else %}
-        <a class="btn btn-ghost" href="{% url 'login' %}">Log in</a>
-        <a class="btn" href="{% url 'register' %}">Sign up</a>
-      {% endif %}
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'home' %}">
+        <span class="brand-mark" aria-hidden="true">LV</span>
+        <span class="brand-text"><strong>LevelUp Life</strong><small>Habit quests</small></span>
+      </a>
+      <nav class="topnav" id="site-nav" aria-label="Main">
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard' %}" {% if request.resolver_match and request.resolver_match.url_name == 'user_dashboard' or request.resolver_match and request.resolver_match.url_name == 'admin_dashboard' %}aria-current="page"{% endif %}>
+            {% if user.is_admin_role %}Admin dashboard{% else %}My dashboard{% endif %}
+          </a>
+          {% if not user.is_staff %}<a href="{% url 'habit_list' %}" {% if request.resolver_match and request.resolver_match.url_name|slice:':6' == 'habit_' %}aria-current="page"{% endif %}>My habits</a>{% endif %}
+          <a href="{% url 'profile' %}" {% if request.resolver_match and request.resolver_match.url_name == 'profile' or request.resolver_match and request.resolver_match.url_name == 'profile_edit' %}aria-current="page"{% endif %}>Profile</a>
+          {% if user.is_staff %}<a href="{% url 'admin:index' %}">Django admin</a>{% endif %}
+        {% else %}
+          <a href="{% url 'home' %}#top" data-spy="top" {% if request.resolver_match.url_name == 'home' %}class="is-active"{% endif %}>Start</a>
+          <a href="{% url 'home' %}#rules" data-spy="rules">The game</a>
+          <a href="{% url 'home' %}#planner" data-spy="planner">Plan your climb</a>
+          <a href="{% url 'home' %}#inside" data-spy="inside">What&rsquo;s inside</a>
+        {% endif %}
+      </nav>
+      <div class="topactions">
+        {% if user.is_authenticated %}
+          <span class="who">{{ user.display_name }} <span class="chip">{% if user.is_staff %}Admin{% else %}Player{% endif %}</span></span>
+          {% if not user.is_staff %}
+          <div class="bell-menu">
+            <button class="icon-btn icon-sm bell {% if notif_unread %}has-unread{% endif %}" id="bell-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="bell-panel" aria-label="Notifications{% if notif_unread %}, {{ notif_unread }} unread{% endif %}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              {% if notif_unread %}<span class="badge">{{ notif_unread }}</span>{% endif %}
+            </button>
+            <div class="bell-panel" id="bell-panel" role="dialog" aria-label="Level-up notifications" hidden>
+              <p class="panel-title">Level-ups</p>
+              {% for n in notif_recent %}
+                <div class="notif {% if not n.is_read %}is-new{% endif %}"><span><strong>Level {{ n.level.level_number }}</strong> · {{ n.level.title }}</span><small>{{ n.created_at|date:"M j, g:i A" }}</small></div>
+              {% empty %}
+                <p class="muted notif-empty">No level-ups yet. Complete habits to earn XP.</p>
+              {% endfor %}
+              {% if notif_unread %}
+              <form method="post" action="{% url 'notifications_mark_read' %}">{% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-ghost btn-sm btn-block" type="submit">Mark all as read</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% endif %}
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form>
+        {% else %}
+          <a class="btn btn-ghost btn-sm" href="{% url 'login' %}">Log in</a>
+          <a class="btn btn-sm" href="{% url 'register' %}">Sign up</a>
+        {% endif %}
+        {% include "partials/_theme_panel.html" %}
+      </div>
     </div>
   </header>
 
@@ -40,6 +86,9 @@
   </div>
   {% endif %}
 
-  <main class="page">{% block content %}{% endblock %}</main>
+  <main class="page {% block main_class %}{% endblock %}" id="main">{% block content %}{% endblock %}</main>
+  <script src="{% asset 'js/theme.js' %}" defer></script>
+  {% if user.is_authenticated and not user.is_staff %}<script src="{% asset 'js/bell.js' %}" defer></script>{% endif %}
+  {% block scripts %}{% endblock %}
 </body>
 </html>

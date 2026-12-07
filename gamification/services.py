@@ -168,10 +168,11 @@ def resume_streak(habit, now=None):
             streak.save()
 
 
-def todays_habits(user, now=None):
-    """The daily to-do list: every active habit with its completion state for the current period (F-04 / F-06)."""
+def habit_states(user, habits, now=None):
+    """Completion state of each given habit for its current period: whether it is done, whether it can still be
+    undone (same day, BR-17) and its streak. Used by the dashboard to-do list and by the My habits page."""
     today = local_date(user, now)
-    habits = list(Habit.objects.filter(user=user, is_active=True).prefetch_related("tags"))
+    habits = list(habits)
     periods = {h.id: period_start(h.frequency, today) for h in habits}
     streaks = {s.habit_id: s for s in HabitStreak.objects.filter(habit__in=habits)}
     done = {(c.habit_id, c.period_start): c for c in HabitCompletion.objects.filter(
@@ -187,5 +188,12 @@ def todays_habits(user, now=None):
             "streak": effective_streak(h, streaks.get(h.id), user, now),
             "longest": streaks[h.id].longest_streak if h.id in streaks else 0,
         })
+    return items
+
+
+def todays_habits(user, now=None):
+    """The daily to-do list: every active habit with its completion state for the current period (F-04 / F-06)."""
+    habits = Habit.objects.filter(user=user, is_active=True).prefetch_related("tags")
+    items = habit_states(user, habits, now)
     items.sort(key=lambda i: (i["done"], i["habit"].title.lower()))
     return items

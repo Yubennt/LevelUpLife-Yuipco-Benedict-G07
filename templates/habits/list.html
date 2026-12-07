@@ -26,18 +26,7 @@
 </form>
 
 <section class="habit-list">
-  {% for habit in habits %}
-    <a class="card habit-row diff-{{ habit.difficulty|lower }} {% if not habit.is_active %}is-inactive{% endif %}" href="{% url 'habit_detail' habit.pk %}">
-      <div class="habit-main">
-        <strong>{{ habit.title }}</strong>
-        <div class="chips">
-          <span class="chip">{{ habit.get_frequency_display }}</span>
-          <span class="chip chip-{{ habit.difficulty|lower }}">{{ habit.get_difficulty_display }} · {{ habit.xp_reward }} XP</span>
-          {% if not habit.is_active %}<span class="chip chip-off">Inactive</span>{% endif %}
-          {% for tag in habit.tags.all %}<span class="chip chip-tag">#{{ tag.name }}</span>{% endfor %}
-        </div>
-      </div>
-    </a>
+  {% for item in items %}{% include "habits/_today_row.html" with next_url=request.get_full_path %}
   {% empty %}
     <div class="card"><p class="muted">{% if is_filtered %}No habits match those filters.{% else %}You have no habits yet. <a href="{% url 'habit_create' %}">Create your first one</a>.{% endif %}</p></div>
   {% endfor %}

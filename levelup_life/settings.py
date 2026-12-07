@@ -3,15 +3,18 @@ Django settings for LevelUp Life.
 
 Secrets and database credentials are read from a local ".env" file
 (see ".env.example"). The project requires PostgreSQL / Supabase.
+On Render the same names are set as environment variables (see render.yaml).
 """
 import os
+import warnings
 from datetime import timedelta
 from pathlib import Path
 
-import dj_database_url
 from django.contrib.messages import constants as message_constants
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+
+from .dbconfig import build_database_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -22,16 +25,41 @@ def env_bool(name, default=False):
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def env_first(*names, default=""):
+    """First variable that is set and not empty. The short names (SECRET_KEY, DEBUG, ...) are the documented
+    ones; the older DJANGO_* names keep working so an existing .env does not break."""
+    for name in names:
+        value = os.getenv(name)
+        if value is not None and value.strip() != "":
+            return value.strip()
+    return default
+
+
+def env_list(*names, default=""):
+    return [item.strip() for item in env_first(*names, default=default).split(",") if item.strip()]
+
+
+# True when running on Render (Render sets RENDER=true and RENDER_EXTERNAL_HOSTNAME for web services).
+ON_RENDER = env_bool("RENDER", False)
+RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+
 # --- Core ---------------------------------------------------------------
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
+SECRET_KEY = env_first("SECRET_KEY", "DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY is not set. Copy .env.example to .env and fill it in."
+        "SECRET_KEY is not set. Copy .env.example to .env and fill it in."
     )
 
-DEBUG = env_bool("DJANGO_DEBUG", False)
+DEBUG = env_first("DEBUG", "DJANGO_DEBUG", default="False").lower() in {"1", "true", "yes", "on"}
 
-ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "DJANGO_ALLOWED_HOSTS", default="localhost,127.0.0.1")
+if RENDER_HOST and RENDER_HOST not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_HOST)
+
+# Origins allowed to send POST requests over HTTPS, e.g. https://levelup-life.onrender.com
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+if RENDER_HOST and f"https://{RENDER_HOST}" not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_HOST}")
 
 # --- Apps ---------------------------------------------------------------
 INSTALLED_APPS = [
@@ -50,6 +78,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # serves the CSS/JS in production (Render)
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -72,6 +101,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "dashboard.context_processors.level_notifications",
             ],
         },
     },
@@ -80,16 +110,8 @@ TEMPLATES = [
 WSGI_APPLICATION = "levelup_life.wsgi.application"
 
 # --- Database (PostgreSQL / Supabase only) -------------------------------
-DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    raise ImproperlyConfigured(
-        "DATABASE_URL is not set. Add your PostgreSQL or Supabase connection "
-        "string to .env (see .env.example)."
-    )
-if not DATABASE_URL.startswith(("postgres://", "postgresql://")):
-    raise ImproperlyConfigured("DATABASE_URL must be a PostgreSQL / Supabase URL. SQLite is not allowed.")
-
-DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+# DB_NAME / DB_USER / DB_PASSWORD / DB_HOST / DB_PORT / DB_SSLMODE (or the older DATABASE_URL): see dbconfig.py.
+DATABASES = {"default": build_database_config(os.environ)}
 
 # --- Auth ---------------------------------------------------------------
 # Custom user model with email as the login field (SDD 4.1). Supabase Auth is NOT used.
@@ -136,6 +158,20 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# WhiteNoise serves static files itself, so CSS/JS also load with DEBUG=False (production and error-page previews).
+# On Render the files get content hashes (long-lived caching); elsewhere plain compressed storage needs no collectstatic.
+WHITENOISE_USE_FINDERS = True
+# staticfiles/ only exists after collectstatic (done on deploy); finders cover local runs, so the warning is noise.
+warnings.filterwarnings("ignore", message="No directory at")
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        if (ON_RENDER and not DEBUG)
+        else "whitenoise.storage.CompressedStaticFilesStorage"
+    },
+}
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Map Django message levels to the CSS class names used in the templates.
@@ -151,11 +187,13 @@ X_FRAME_OPTIONS = "DENY"
 
 # PD3: HTTPS-only settings are switched on from .env (DJANGO_HTTPS=True) once the site is served over HTTPS,
 # so local http://127.0.0.1 development and the test suite keep working.
-HTTPS_ENABLED = env_bool("DJANGO_HTTPS", False)
+# On Render HTTPS is always on, so it is enabled automatically there.
+HTTPS_ENABLED = env_first("HTTPS", "DJANGO_HTTPS", default=str(ON_RENDER)).lower() in {"1", "true", "yes", "on"}
 SESSION_COOKIE_SECURE = HTTPS_ENABLED
 CSRF_COOKIE_SECURE = HTTPS_ENABLED
 SECURE_SSL_REDIRECT = HTTPS_ENABLED
 SECURE_HSTS_SECONDS = 31536000 if HTTPS_ENABLED else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS_ENABLED
+SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]  # Render's health check calls this over plain HTTP inside its network
 if HTTPS_ENABLED:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
