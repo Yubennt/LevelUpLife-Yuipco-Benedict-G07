@@ -1,5 +1,5 @@
 # Render Blueprint: deploys LevelUp Life as a web service that talks to a Supabase PostgreSQL database.
-# Render dashboard > New > Blueprint > pick this repository. Values marked sync:false are asked for once.
+
 services:
   - type: web
     name: levelup-life
@@ -18,8 +18,11 @@ services:
         generateValue: true
       - key: DEBUG
         value: "False"
+      # The deployed address (also added automatically from RENDER_EXTERNAL_HOSTNAME)
       - key: ALLOWED_HOSTS
-        value: .onrender.com
+        value: levelup-life-tkak.onrender.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://levelup-life-tkak.onrender.com
       # Supabase > Connect > Session pooler
       - key: DB_NAME
         value: postgres
